@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 
 import '../../../core/app_fonts.dart';
+import '../../../models/lowongan_model.dart';
+import '../../../providers/auth_provider.dart';
 import '../peluang/detail_lowongan_page.dart';
 
 /// Model Item Riwayat Lamaran
@@ -16,6 +19,7 @@ class RiwayatLamaranItem {
   final String status;
   final String appliedDate;
   bool isBookmarked;
+  final LowonganModel? rawJob;
 
   RiwayatLamaranItem({
     required this.id,
@@ -28,9 +32,10 @@ class RiwayatLamaranItem {
     this.status = 'Terkirim',
     this.appliedDate = '10 Oktober 2026',
     this.isBookmarked = true,
+    this.rawJob,
   });
 
-  String get location => '$city, $province';
+  String get location => province.isNotEmpty ? '$city, $province' : city;
 }
 
 /// Halaman "Riwayat Lamaran" (Menu Riwayat pada Profil Siswa)
@@ -48,8 +53,7 @@ class RiwayatLamaranPage extends StatefulWidget {
 }
 
 class _RiwayatLamaranPageState extends State<RiwayatLamaranPage> {
-  // Data Riwayat Lamaran sesuai Screenshot
-  final List<RiwayatLamaranItem> _appliedJobs = [
+  List<RiwayatLamaranItem> _appliedJobs = [
     RiwayatLamaranItem(
       id: 'job_1',
       title: 'Front-End Developer (Magang)',
@@ -63,6 +67,66 @@ class _RiwayatLamaranPageState extends State<RiwayatLamaranPage> {
       isBookmarked: true,
     ),
   ];
+  bool _isLoading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadJobHistory());
+  }
+
+  String _formatDateLabel(dynamic raw) {
+    final txt = raw?.toString().trim() ?? '';
+    if (txt.isEmpty) return 'Baru saja';
+    final parsed = DateTime.tryParse(txt);
+    if (parsed == null) return txt;
+    final l = parsed.toLocal();
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
+      'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
+    ];
+    return '${l.day} ${months[l.month - 1]} ${l.year}';
+  }
+
+  Future<void> _loadJobHistory() async {
+    if (!mounted) return;
+    final auth = context.read<AuthProvider?>();
+    final token = auth?.token;
+    if (token == null || token.isEmpty) return;
+
+    setState(() => _isLoading = true);
+    final rows = await auth!.service.fetchJobHistory(token);
+    if (!mounted) return;
+    if (rows != null) {
+      setState(() {
+        _appliedJobs = rows.map((row) {
+          final j = LowonganModel.fromJson(row);
+          final parts = j.lokasi
+              .split(',')
+              .map((e) => e.trim())
+              .where((e) => e.isNotEmpty)
+              .toList();
+          final aksi = (row['aksi'] ?? '').toString();
+          return RiwayatLamaranItem(
+            id: '${j.id}',
+            title: j.judul,
+            company: j.namaPerusahaan,
+            city: parts.isNotEmpty ? parts.first : 'Indonesia',
+            province: parts.length > 1 ? parts.sublist(1).join(', ') : '',
+            employmentType: j.tipe,
+            deadline: j.batasWaktu,
+            status: aksi == 'lamar' ? 'Lamaran Terkirim' : 'Lowongan Dilihat',
+            appliedDate: _formatDateLabel(row['viewed_at'] ?? row['waktu_posting']),
+            isBookmarked: j.isBookmarked,
+            rawJob: j,
+          );
+        }).toList();
+        _isLoading = false;
+      });
+    } else {
+      setState(() => _isLoading = false);
+    }
+  }
 
   void _showApplicationStatusSheet(RiwayatLamaranItem item) {
     showModalBottomSheet(
@@ -167,7 +231,7 @@ class _RiwayatLamaranPageState extends State<RiwayatLamaranPage> {
                       Navigator.pop(ctx);
                       Navigator.of(context).push(
                         MaterialPageRoute(
-                          builder: (_) => const DetailLowonganPage(),
+                          builder: (_) => DetailLowonganPage(lowongan: item.rawJob),
                         ),
                       );
                     },
@@ -318,7 +382,12 @@ class _RiwayatLamaranPageState extends State<RiwayatLamaranPage> {
                               const SizedBox(height: 16),
 
                               // Daftar Kartu Riwayat Lamaran
-                              if (_appliedJobs.isEmpty)
+                              if (_isLoading)
+                                const Padding(
+                                  padding: EdgeInsets.symmetric(vertical: 40),
+                                  child: Center(child: CircularProgressIndicator()),
+                                )
+                              else if (_appliedJobs.isEmpty)
                                 Padding(
                                   padding: const EdgeInsets.symmetric(vertical: 40),
                                   child: Center(
@@ -358,7 +427,7 @@ class _RiwayatLamaranPageState extends State<RiwayatLamaranPage> {
       onTap: () {
         Navigator.of(context).push(
           MaterialPageRoute(
-            builder: (_) => const DetailLowonganPage(),
+            builder: (_) => DetailLowonganPage(lowongan: item.rawJob),
           ),
         );
       },

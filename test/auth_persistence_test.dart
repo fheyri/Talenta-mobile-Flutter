@@ -139,7 +139,7 @@ void main() {
     expect(await storage.read(), isNull);
   });
 
-  test('token balance purchase and profile skip persist across restarts', () async {
+  test('token balance updates and profile skip persist offline and sync from server', () async {
     final storage = _MemoryTokenStorage(initialToken: 'tok-123', initialUser: sampleUser);
     final service = _StubAuthService()..meResult = sampleUser;
 
@@ -148,10 +148,20 @@ void main() {
     await auth.updateTokenBalance(28);
     await auth.markProfileSetupSkipped();
 
-    final reopened = AuthProvider(service, storage);
-    await reopened.bootstrap();
-    expect(reopened.user?.tokenBalance, 28);
-    expect(reopened.user?.isProfileComplete, isTrue);
+    // Saat offline, saldo lokal terakhir (28) dipertahankan
+    service.meError = const ApiException('Offline', null);
+    final reopenedOffline = AuthProvider(service, storage);
+    await reopenedOffline.bootstrap();
+    expect(reopenedOffline.user?.tokenBalance, 28);
+    expect(reopenedOffline.user?.isProfileComplete, isTrue);
+
+    // Saat online kembali, saldo otoritatif dari server (mis. berkurang jadi 7) tersinkron
+    service.meError = null;
+    service.meResult = sampleUser.copyWith(tokenBalance: 7);
+    final reopenedOnline = AuthProvider(service, storage);
+    await reopenedOnline.bootstrap();
+    expect(reopenedOnline.user?.tokenBalance, 7);
+    expect(reopenedOnline.user?.isProfileComplete, isTrue);
   });
 }
 

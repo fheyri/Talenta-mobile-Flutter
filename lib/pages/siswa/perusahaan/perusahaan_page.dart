@@ -37,7 +37,7 @@ class _PerusahaanPageState extends State<PerusahaanPage> {
   bool _hasError = false;
   int _visibleCount = 7;
 
-  final List<String> _industries = const [
+  List<String> _industries = const [
     'Semua Industri',
     'Teknologi IT',
     'Mesin',
@@ -55,13 +55,20 @@ class _PerusahaanPageState extends State<PerusahaanPage> {
 
   Future<void> _loadCompaniesFromApi({String? search}) async {
     final service = AuthService();
-    final remote = await service.fetchCompanies(
-      query: search ?? _searchController.text,
-      industri: _selectedIndustry == 'Semua Industri' ? '' : _selectedIndustry,
-    );
+    final remote = await service.fetchCompanies(query: search ?? _searchController.text);
     if (!mounted || remote.isEmpty) return;
+    final dynamicIndustries = <String>{'Semua Industri'};
+    for (final c in remote) {
+      if (c.industry.trim().isNotEmpty) {
+        dynamicIndustries.add(c.industry.trim());
+      }
+    }
     setState(() {
       _allCompanies = remote;
+      _industries = dynamicIndustries.toList();
+      if (!_industries.contains(_selectedIndustry)) {
+        _selectedIndustry = 'Semua Industri';
+      }
       _applyFilter(search: search);
     });
   }

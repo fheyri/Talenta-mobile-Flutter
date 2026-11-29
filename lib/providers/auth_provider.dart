@@ -25,12 +25,9 @@ class AuthProvider extends ChangeNotifier {
 
   /// Dipanggil saat aplikasi dibuka: kalau ada token tersimpan, cek ke server.
   Future<AppUser> _mergeLocalState(AppUser base) async {
-    final localBalance = await _storage.readTokenBalance(base.id);
+    await _storage.writeTokenBalance(base.id, base.tokenBalance);
     final skipped = await _storage.readProfileSetupSkipped(base.id);
     return base.copyWith(
-      tokenBalance: (localBalance != null && localBalance > base.tokenBalance)
-          ? localBalance
-          : base.tokenBalance,
       isProfileComplete: base.isProfileComplete || skipped,
     );
   }
@@ -51,7 +48,12 @@ class AuthProvider extends ChangeNotifier {
     }
 
     if (cachedUser != null) {
-      user = await _mergeLocalState(cachedUser);
+      final localBalance = await _storage.readTokenBalance(cachedUser.id);
+      final skipped = await _storage.readProfileSetupSkipped(cachedUser.id);
+      user = cachedUser.copyWith(
+        tokenBalance: localBalance ?? cachedUser.tokenBalance,
+        isProfileComplete: cachedUser.isProfileComplete || skipped,
+      );
     }
 
     try {
@@ -59,6 +61,7 @@ class AuthProvider extends ChangeNotifier {
       user = await _mergeLocalState(fresh);
       await _storage.writeUser(user!);
       status = AuthStatus.authenticated;
+      _syncFcmTokenInBackground(_token!);
     } on ApiException catch (e) {
       if (e.statusCode == 401 || e.statusCode == 403) {
         // token tidak berlaku lagi / akun dinonaktifkan
@@ -91,14 +94,7 @@ class AuthProvider extends ChangeNotifier {
     await _storage.writeUser(user!);
     status = AuthStatus.authenticated;
     notifyListeners();
-
-    try {
-      FirebaseMessaging.instance.getToken().then((fcmToken) {
-        if (fcmToken != null && fcmToken.isNotEmpty) {
-          NotificationService.syncDeviceToken(fcmToken, userToken: result.token);
-        }
-      }).catchError((_) {});
-    } catch (_) {}
+    _syncFcmTokenInBackground(result.token);
   }
 
   Future<void> register({
@@ -119,11 +115,14 @@ class AuthProvider extends ChangeNotifier {
     await _storage.writeUser(user!);
     status = AuthStatus.authenticated;
     notifyListeners();
+    _syncFcmTokenInBackground(result.token);
+  }
 
+  void _syncFcmTokenInBackground(String authToken) {
     try {
       FirebaseMessaging.instance.getToken().then((fcmToken) {
         if (fcmToken != null && fcmToken.isNotEmpty) {
-          NotificationService.syncDeviceToken(fcmToken, userToken: result.token);
+          NotificationService.syncDeviceToken(fcmToken, userToken: authToken);
         }
       }).catchError((_) {});
     } catch (_) {}

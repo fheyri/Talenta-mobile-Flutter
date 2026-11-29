@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 
 import '../../../core/app_fonts.dart';
 import '../../../models/job_detail_data.dart';
 import '../../../models/lowongan_model.dart';
+import '../../../providers/auth_provider.dart';
 
 /// Halaman Detail Lowongan TALENTA (Ukuran layar iPhone 390x844 portrait)
 /// Gaya modern, bersih, profesional, 100% berbahasa Indonesia.
@@ -25,102 +27,144 @@ class DetailLowonganPage extends StatefulWidget {
 
 class _DetailLowonganPageState extends State<DetailLowonganPage> {
   late JobDetailData _data;
-  bool _isLoading = false;
+  final bool _isLoading = false;
 
   @override
   void initState() {
     super.initState();
     _initData();
+    if (widget.lowongan != null && widget.lowongan!.id > 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _hydrateRemoteJobDetail());
+    }
+  }
+
+  List<String> _parseBulletLines(String? text) {
+    if (text == null || text.trim().isEmpty) return const [];
+    return text
+        .split(RegExp(r'\r?\n'))
+        .map((e) => e.replaceFirst(RegExp(r'^[•\-\*]\s*'), '').trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+  }
+
+  JobDetailData _buildDetailFromLowongan(
+    LowonganModel item, {
+    Map<String, dynamic>? raw,
+  }) {
+    final isSolu = item.namaPerusahaan.toLowerCase().contains('solu');
+    final isBca = item.namaPerusahaan.toLowerCase().contains('bca');
+    final isTelkom = item.namaPerusahaan.toLowerCase().contains('telkom');
+
+    final defaultBanner = isBca
+        ? 'assets/images/bca_job_card.png'
+        : (isTelkom
+            ? 'assets/images/poster_lowongan.png'
+            : 'assets/images/hiring_banner.jpg');
+
+    final parsedKualifikasi = _parseBulletLines(
+      raw?['kualifikasi']?.toString() ?? item.kualifikasi,
+    );
+    final parsedTanggungJawab = _parseBulletLines(
+      raw?['tanggung_jawab']?.toString(),
+    );
+
+    final rawSkills = raw?['skills'] is List
+        ? (raw!['skills'] as List)
+            .map((e) => e.toString().trim())
+            .where((e) => e.isNotEmpty)
+            .toList()
+        : (raw?['tags'] is List
+            ? (raw!['tags'] as List)
+                .map((e) => e.toString().trim())
+                .where((e) => e.isNotEmpty)
+                .toList()
+            : item.tags);
+
+    final resolvedGaji = (raw?['gaji'] ?? item.gaji).toString().trim();
+    final resolvedDurasi = (raw?['durasi'] ?? item.durasi).toString().trim();
+    final resolvedDeskripsi = (raw?['deskripsi'] ?? item.deskripsi ?? '').toString().trim();
+    final resolvedPoster = (raw?['poster_url'] ?? item.posterUrl ?? '').toString().trim();
+    final resolvedLogo = (raw?['logo_url'] ?? item.logoUrl ?? '').toString().trim();
+    final resolvedKontakNama = (raw?['kontak_hr_nama'] ?? item.kontakHrNama ?? '').toString().trim();
+    final resolvedKontakTelp = (raw?['kontak_hr_telp'] ?? item.kontakHrTelp ?? '').toString().trim();
+    final resolvedApplyUrl = (raw?['apply_url'] ?? item.applyUrl ?? '').toString().trim();
+
+    return JobDetailData(
+      bannerUrl: resolvedPoster.isNotEmpty ? resolvedPoster : defaultBanner,
+      companyLogo: resolvedLogo.isNotEmpty
+          ? resolvedLogo
+          : (isBca
+              ? 'assets/images/bca_logo_circle.png'
+              : (isTelkom
+                  ? 'assets/images/telkom_logo.png'
+                  : 'assets/images/solu_logo.png')),
+      logoTag: (raw?['logo_tag'] ?? (isBca ? 'bca' : (isTelkom ? 'telkom' : 'solu'))).toString(),
+      companyName: item.namaPerusahaan.isNotEmpty
+          ? item.namaPerusahaan
+          : 'PT Solu Filantropi',
+      isVerified: item.isVerified,
+      jobTitle: item.judul.isNotEmpty
+          ? (item.judul.contains('(')
+              ? item.judul.replaceAll('(', '(\n')
+              : item.judul)
+          : 'Front End Developer (\nInternship )',
+      address: item.lokasi.isNotEmpty
+          ? item.lokasi
+          : 'Jl. Kav. Polri Blok G. 49, Jagakarsa, Kota Jakarta Selatan',
+      jobType: item.tipe.isNotEmpty ? item.tipe : 'Internship',
+      duration: resolvedDurasi.isNotEmpty ? resolvedDurasi : '6-8 Bulan',
+      workMode: item.tipe.toLowerCase().contains('remote')
+          ? 'Remote'
+          : (item.tipe.toLowerCase().contains('hybrid') ? 'Hybrid' : 'On Site'),
+      salaryFormatted: resolvedGaji.isNotEmpty
+          ? resolvedGaji
+          : (isSolu ? 'Rp. 1.000.000 - 1.500.000' : 'Sesuai Ketentuan Perusahaan'),
+      description: resolvedDeskripsi.isNotEmpty
+          ? resolvedDeskripsi
+          : 'Kami membuka kesempatan bagi talenta muda SMK Negeri 1 Cibinong untuk bergabung dalam tim di ${item.namaPerusahaan.isNotEmpty ? item.namaPerusahaan : "perusahaan mitra"}.',
+      skills: rawSkills.isNotEmpty
+          ? rawSkills
+          : const ['Komunikasi', 'Kerja Tim', 'Teknologi Informasi'],
+      responsibilities: parsedTanggungJawab.isNotEmpty
+          ? parsedTanggungJawab
+          : const [
+              'Menerjemahkan kebutuhan kerja menjadi hasil operasional yang rapi dan tepat waktu.',
+              'Berkolaborasi bersama tim sesuai arahan mentor atau supervisor.',
+              'Memelihara standar kualitas kerja dan pelaporan rutin.',
+            ],
+      requirements: parsedKualifikasi.isNotEmpty
+          ? parsedKualifikasi
+          : const [
+              'Siswa aktif atau Alumni SMK Negeri 1 Cibinong sesuai jurusan relevan.',
+              'Memiliki portofolio atau pengalaman proyek sekolah yang mendukung.',
+              'Bersedia mengikuti jadwal kerja sesuai ketentuan perusahaan.',
+            ],
+      contactName: resolvedKontakNama.isNotEmpty ? resolvedKontakNama : 'Tim Rekrutmen HR',
+      contactPhone: resolvedKontakTelp.isNotEmpty ? resolvedKontakTelp : '+62 831 7281 9922',
+      registrationUrl: resolvedApplyUrl.isNotEmpty
+          ? resolvedApplyUrl
+          : 'https://talenta.smkn1cibinong.sch.id',
+    );
+  }
+
+  Future<void> _hydrateRemoteJobDetail() async {
+    final item = widget.lowongan;
+    if (!mounted || item == null || item.id <= 0) return;
+    final auth = context.read<AuthProvider?>();
+    if (auth == null) return;
+    final raw = await auth.service.fetchJobDetail(item.id, token: auth.token);
+    if (!mounted || raw == null) return;
+    final enrichedModel = LowonganModel.fromJson(raw);
+    setState(() {
+      _data = _buildDetailFromLowongan(enrichedModel, raw: raw);
+    });
   }
 
   void _initData() {
     if (widget.detailData != null) {
       _data = widget.detailData!;
     } else if (widget.lowongan != null) {
-      final item = widget.lowongan!;
-      final isSolu = item.namaPerusahaan.toLowerCase().contains('solu');
-      final isBca = item.namaPerusahaan.toLowerCase().contains('bca');
-      final isTelkom = item.namaPerusahaan.toLowerCase().contains('telkom');
-
-      final defaultBanner = isBca
-          ? 'assets/images/bca_job_card.png'
-          : (isTelkom
-              ? 'assets/images/poster_lowongan.png'
-              : 'assets/images/hiring_banner.jpg');
-
-      final parsedKualifikasi = (item.kualifikasi ?? '')
-          .split(RegExp(r'\r?\n'))
-          .map((e) => e.replaceFirst(RegExp(r'^[•\-\*]\s*'), '').trim())
-          .where((e) => e.isNotEmpty)
-          .toList();
-
-      _data = JobDetailData(
-        bannerUrl: (item.posterUrl != null && item.posterUrl!.isNotEmpty)
-            ? item.posterUrl
-            : defaultBanner,
-        companyLogo: isBca
-            ? 'assets/images/bca_logo_circle.png'
-            : (isTelkom
-                ? 'assets/images/telkom_logo.png'
-                : 'assets/images/solu_logo.png'),
-        logoTag: isBca ? 'bca' : (isTelkom ? 'telkom' : 'solu'),
-        companyName: item.namaPerusahaan.isNotEmpty
-            ? item.namaPerusahaan
-            : 'PT Solu Filantropi',
-        isVerified: item.isVerified,
-        jobTitle: item.judul.isNotEmpty
-            ? (item.judul.contains('(')
-                ? item.judul.replaceAll('(', '(\n')
-                : item.judul)
-            : 'Front End Developer (\nInternship )',
-        address: item.lokasi.isNotEmpty
-            ? item.lokasi
-            : 'Jl. Kav. Polri Blok G. 49, Jagakarsa, Kota Jakarta Selatan',
-        jobType: item.tipe.isNotEmpty ? item.tipe : 'Internship',
-        duration: item.durasi.isNotEmpty ? item.durasi : '6-8 Bulan',
-        workMode: 'On Site',
-        salaryFormatted: isSolu
-            ? 'Rp. 1.000.000 - 1.500.000'
-            : (item.gaji.isNotEmpty
-                ? item.gaji
-                : 'Rp. 1.000.000 - 1.500.000'),
-        description: (item.deskripsi != null && item.deskripsi!.trim().isNotEmpty)
-            ? item.deskripsi!.trim()
-            : 'Kami membuka kesempatan bagi talenta muda SMK Negeri 1 Cibinong untuk bergabung dalam tim Software Engineering ${item.namaPerusahaan.isNotEmpty ? item.namaPerusahaan : "PT Solu Filantropi"}.',
-        skills: item.tags.isNotEmpty
-            ? item.tags
-            : const [
-                'Laravel',
-                'Next.js',
-                'Javascript',
-                'React',
-                'Vue.js',
-                'Figma',
-                'Prototyping',
-                'API',
-              ],
-        responsibilities: const [
-          'Menerjemahkan desain dan kebutuhan produk menjadi implementasi kerja yang rapi.',
-          'Berkolaborasi dengan tim dalam pengembangan dan pengujian sistem.',
-          'Memelihara standar kualitas kerja dan dokumentasi internal.',
-        ],
-        requirements: parsedKualifikasi.isNotEmpty
-            ? parsedKualifikasi
-            : const [
-                'Siswa aktif Kelas XII atau Alumni maksimal 1 tahun kelulusan.',
-                'Memiliki portofolio project yang pernah dikerjakan di sekolah.',
-                'Bersedia mengikuti jadwal kerja sesuai ketentuan perusahaan.',
-              ],
-        contactName: (item.kontakHrNama != null && item.kontakHrNama!.trim().isNotEmpty)
-            ? item.kontakHrNama!.trim()
-            : 'Ibu Rahma',
-        contactPhone: (item.kontakHrTelp != null && item.kontakHrTelp!.trim().isNotEmpty)
-            ? item.kontakHrTelp!.trim()
-            : '+62 831 7281 9922',
-        registrationUrl: (item.applyUrl != null && item.applyUrl!.trim().isNotEmpty)
-            ? item.applyUrl!.trim()
-            : 'https://talenta.smkn1cibinong.sch.id',
-      );
+      _data = _buildDetailFromLowongan(widget.lowongan!);
     } else {
       _data = JobDetailData.getDummySolu();
     }
@@ -793,14 +837,19 @@ class _DetailLowonganPageState extends State<DetailLowonganPage> {
                 ),
               ),
               child: Row(
+                mainAxisSize: MainAxisSize.min,
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Text(
-                    'Daftar Sekarang',
-                    style: AppFonts.inter(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white,
+                  Flexible(
+                    child: Text(
+                      'Daftar Sekarang',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppFonts.inter(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white,
+                      ),
                     ),
                   ),
                   const SizedBox(width: 8),

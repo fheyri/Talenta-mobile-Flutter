@@ -1,11 +1,15 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 
 import '../../../core/app_fonts.dart';
 import '../../../core/app_theme.dart';
+import '../../../providers/auth_provider.dart';
+import '../../../services/api_exception.dart';
 
 class PembayaranTokenPage extends StatefulWidget {
+  final int? packageId;
   final int addedTokens;
   final int totalPrice;
   final String packageName;
@@ -13,6 +17,7 @@ class PembayaranTokenPage extends StatefulWidget {
 
   const PembayaranTokenPage({
     super.key,
+    this.packageId,
     required this.addedTokens,
     required this.totalPrice,
     required this.packageName,
@@ -28,14 +33,39 @@ class _PembayaranTokenPageState extends State<PembayaranTokenPage> {
   int _secondsLeft = 86399; // 23h 59m 59s
   Timer? _timer;
   bool _isChecking = false;
+  bool _hasServerOrder = false;
 
-  final String _orderId = 'TLT-TOKEN-${DateTime.now().millisecondsSinceEpoch.toString().substring(5)}';
+  late String _orderId =
+      'TLT-TOKEN-${DateTime.now().millisecondsSinceEpoch.toString().substring(5)}';
   final String _vaNumber = '8271089234819234';
 
   @override
   void initState() {
     super.initState();
     _startTimer();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _createOrderIfAuthenticated());
+  }
+
+  Future<void> _createOrderIfAuthenticated() async {
+    if (!mounted || widget.packageId == null) return;
+    final auth = context.read<AuthProvider?>();
+    final token = auth?.token;
+    if (token == null || token.isEmpty) return;
+
+    try {
+      final order = await auth!.service.purchaseTokenPackage(
+        token: token,
+        packageId: widget.packageId!,
+      );
+      if (!mounted) return;
+      final serverOrderId = order['order_id']?.toString();
+      if (serverOrderId != null && serverOrderId.isNotEmpty) {
+        setState(() {
+          _orderId = serverOrderId;
+          _hasServerOrder = true;
+        });
+      }
+    } catch (_) {}
   }
 
   void _startTimer() {
@@ -82,63 +112,120 @@ class _PembayaranTokenPageState extends State<PembayaranTokenPage> {
     );
   }
 
-  void _completePayment() {
+  Future<void> _completePayment() async {
+    if (_isChecking) return;
     setState(() => _isChecking = true);
-    Future.delayed(const Duration(milliseconds: 1200), () {
-      if (!mounted) return;
-      setState(() => _isChecking = false);
-      if (widget.onPaymentSuccess != null) {
-        widget.onPaymentSuccess!(widget.addedTokens);
-      }
-      showDialog(
-        context: context,
-        barrierDismissible: false,
-        builder: (ctx) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 60,
-                height: 60,
-                decoration: const BoxDecoration(
-                  color: Color(0xFFDCFCE7),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(Icons.check_rounded, color: Color(0xFF16A34A), size: 36),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                'Pembayaran Berhasil!',
-                style: AppFonts.inter(fontSize: 18, fontWeight: FontWeight.bold, color: const Color(0xFF0F172A)),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                '+${widget.addedTokens} Token psikotes telah ditambahkan ke akunmu.',
-                textAlign: TextAlign.center,
-                style: AppFonts.inter(fontSize: 13, color: const Color(0xFF475569)),
-              ),
-              const SizedBox(height: 20),
-              SizedBox(
-                width: double.infinity,
-                height: 44,
-                child: ElevatedButton(
-                  onPressed: () {
-                    Navigator.of(ctx).pop();
-                    Navigator.of(context).pop(true);
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  ),
-                  child: const Text('Mulai Tes Sekarang', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                ),
-              ),
-            ],
+
+    final auth = context.read<AuthProvider?>();
+    final token = auth?.token;
+
+    if (token != null && token.isNotEmpty && widget.packageId != null) {
+      try {
+        if (!_hasServerOrder) {
+          final order = await auth!.service.purchaseTokenPackage(
+            token: token,
+            packageId: widget.packageId!,
+          );
+          final serverOrderId = order['order_id']?.toString();
+          if (serverOrderId != null && serverOrderId.isNotEmpty) {
+            _orderId = serverOrderId;
+            _hasServerOrder = true;
+          }
+        }
+
+        final confirm = await auth!.service.confirmSandboxTokenPurchase(
+          token: token,
+          orderId: _orderId,
+          paymentType: _selectedMethod,
+        );
+        final remoteBalance = (confirm['token_balance'] as num?)?.toInt();
+        if (remoteBalance != null) {
+          await auth.updateTokenBalance(remoteBalance);
+        }
+        if (!mounted) return;
+        setState(() => _isChecking = false);
+        widget.onPaymentSuccess?.call(widget.addedTokens);
+        _showSuccessPaymentDialog();
+        return;
+      } on ApiException catch (e) {
+        if (!mounted) return;
+        setState(() => _isChecking = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.message),
+            backgroundColor: const Color(0xFFDC2626),
           ),
+        );
+        return;
+      } catch (_) {
+        if (!mounted) return;
+        setState(() => _isChecking = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Gagal mengonfirmasi pembayaran ke server.'),
+            backgroundColor: Color(0xFFDC2626),
+          ),
+        );
+        return;
+      }
+    }
+
+    await Future<void>.delayed(const Duration(milliseconds: 900));
+    if (!mounted) return;
+    setState(() => _isChecking = false);
+    widget.onPaymentSuccess?.call(widget.addedTokens);
+    _showSuccessPaymentDialog();
+  }
+
+  void _showSuccessPaymentDialog() {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 60,
+              height: 60,
+              decoration: const BoxDecoration(
+                color: Color(0xFFDCFCE7),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(Icons.check_rounded, color: Color(0xFF16A34A), size: 36),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Pembayaran Berhasil!',
+              style: AppFonts.inter(fontSize: 18, fontWeight: FontWeight.bold, color: const Color(0xFF0F172A)),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '+${widget.addedTokens} Token psikotes telah ditambahkan ke akunmu.',
+              textAlign: TextAlign.center,
+              style: AppFonts.inter(fontSize: 13, color: const Color(0xFF475569)),
+            ),
+            const SizedBox(height: 20),
+            SizedBox(
+              width: double.infinity,
+              height: 44,
+              child: ElevatedButton(
+                onPressed: () {
+                  Navigator.of(ctx).pop();
+                  Navigator.of(context).pop(true);
+                },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+                child: const Text('Mulai Tes Sekarang', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+              ),
+            ),
+          ],
         ),
-      );
-    });
+      ),
+    );
   }
 
   @override
@@ -207,21 +294,29 @@ class _PembayaranTokenPageState extends State<PembayaranTokenPage> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text('No. Pesanan', style: AppFonts.inter(fontSize: 12.5, color: const Color(0xFF64748B))),
-                      Text(_orderId, style: AppFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w600, color: const Color(0xFF1E293B))),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(_orderId, style: AppFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w600, color: const Color(0xFF1E293B))),
-                          const SizedBox(width: 6),
-                          InkWell(
-                            onTap: () => _copyToClipboard(_orderId, 'No. Pesanan'),
-                            borderRadius: BorderRadius.circular(6),
-                            child: const Padding(
-                              padding: EdgeInsets.all(2),
-                              child: Icon(Icons.copy_rounded, size: 15, color: AppColors.primary),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                _orderId,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w600, color: const Color(0xFF1E293B)),
+                              ),
                             ),
-                          ),
-                        ],
+                            const SizedBox(width: 6),
+                            InkWell(
+                              onTap: () => _copyToClipboard(_orderId, 'No. Pesanan'),
+                              borderRadius: BorderRadius.circular(6),
+                              child: const Padding(
+                                padding: EdgeInsets.all(2),
+                                child: Icon(Icons.copy_rounded, size: 15, color: AppColors.primary),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ),

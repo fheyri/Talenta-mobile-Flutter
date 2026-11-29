@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 
 import '../../../core/app_fonts.dart';
+import '../../../providers/auth_provider.dart';
 import 'riwayat_psikotes_page.dart';
 
 /// Model Item Pembahasan Soal
@@ -31,6 +33,41 @@ class PembahasanSoalItem {
     this.bulletPoints = const [],
     required this.conclusion,
   });
+
+  static List<PembahasanSoalItem> fromApiList(List<dynamic> raw) {
+    final total = raw.length;
+    return List<PembahasanSoalItem>.generate(total, (idx) {
+      final map = raw[idx] is Map ? Map<String, dynamic>.from(raw[idx] as Map) : <String, dynamic>{};
+      final number = (map['urutan'] as num?)?.toInt() ?? (idx + 1);
+      final jawabanUser = map['jawaban_user']?.toString().trim() ?? '';
+      final opsiTerbaik = map['opsi_terbaik']?.toString().trim() ?? '';
+      final skorUser = (map['skor_user'] as num?)?.toInt() ?? 0;
+      final skorMaks = (map['skor_maks'] as num?)?.toInt() ?? 0;
+      final isSkipped = jawabanUser.isEmpty;
+      final isCorrect = !isSkipped && (skorMaks > 0 ? skorUser >= skorMaks : jawabanUser == opsiTerbaik);
+
+      return PembahasanSoalItem(
+        number: number,
+        totalQuestions: total,
+        questionText: (map['pertanyaan'] ?? '-').toString(),
+        userAnswer: isSkipped ? 'Tidak dijawab' : '$jawabanUser ($skorUser poin)',
+        correctAnswer: opsiTerbaik.isNotEmpty ? '$opsiTerbaik ($skorMaks poin)' : '-',
+        isCorrect: isCorrect,
+        isSkipped: isSkipped,
+        explanationTitle: 'Ringkasan Penilaian:',
+        explanationBody: isSkipped
+            ? 'Soal ini belum terjawab sehingga memperoleh 0 dari maksimal $skorMaks poin.'
+            : 'Jawaban Anda memperoleh $skorUser dari maksimal $skorMaks poin untuk butir soal ini.',
+        bulletPoints: [
+          'Jawaban Anda: ${isSkipped ? "-" : jawabanUser}',
+          if (opsiTerbaik.isNotEmpty) 'Opsi Poin Tertinggi: $opsiTerbaik ($skorMaks poin)',
+        ],
+        conclusion: isCorrect
+            ? 'Pilihan Anda sudah optimal untuk dimensi penilaian butir ini.'
+            : 'Anda dapat meninjau opsi dengan bobot nilai tertinggi sebagai referensi evaluasi.',
+      );
+    });
+  }
 
   static List<PembahasanSoalItem> getDummyList() {
     return const [
@@ -97,12 +134,14 @@ class PembahasanSoalItem {
 /// Ukuran layar iPhone 390x844 portrait, font Inter, 100% Bahasa Indonesia.
 class DetailHasilPsikotesPage extends StatefulWidget {
   final RiwayatPsikotesItem? item;
+  final Map<String, dynamic>? attemptDetail;
   final VoidCallback? onBack;
   final Function(int)? onNavigateToTab;
 
   const DetailHasilPsikotesPage({
     super.key,
     this.item,
+    this.attemptDetail,
     this.onBack,
     this.onNavigateToTab,
   });
@@ -112,9 +151,10 @@ class DetailHasilPsikotesPage extends StatefulWidget {
 }
 
 class _DetailHasilPsikotesPageState extends State<DetailHasilPsikotesPage> {
-  late final RiwayatPsikotesItem _item;
-  late final List<PembahasanSoalItem> _pembahasanList;
-  String _selectedFilter = 'Semua (45)';
+  late RiwayatPsikotesItem _item;
+  List<PembahasanSoalItem> _pembahasanList = const [];
+  String _selectedStatusKey = 'semua';
+  bool _isLoadingDetail = false;
   int _activeNavIndex = 3; // Default Tab: Tes Psikotes (Index 3)
 
   // Map state accordion pembahasan (index -> isExpanded)
@@ -124,7 +164,51 @@ class _DetailHasilPsikotesPageState extends State<DetailHasilPsikotesPage> {
   void initState() {
     super.initState();
     _item = widget.item ?? RiwayatPsikotesItem.getDummyList().first;
-    _pembahasanList = PembahasanSoalItem.getDummyList();
+    if (widget.attemptDetail != null) {
+      _applyAttemptDetail(widget.attemptDetail!);
+    } else {
+      _pembahasanList = PembahasanSoalItem.getDummyList();
+      if (widget.item != null && widget.item!.id > 0) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _loadRemoteDetail());
+      }
+    }
+  }
+
+  void _applyAttemptDetail(Map<String, dynamic> detail) {
+    _item = RiwayatPsikotesItem.fromApi(
+      detail,
+      fallbackTitle: _item.title,
+      fallbackTag: _item.moduleTag,
+      fallbackDuration: _item.durationMinutes,
+    );
+    final rawList = detail['pembahasan'];
+    if (rawList is List) {
+      _pembahasanList = PembahasanSoalItem.fromApiList(rawList);
+    }
+  }
+
+  Future<void> _loadRemoteDetail() async {
+    if (!mounted) return;
+    final auth = context.read<AuthProvider?>();
+    final token = auth?.token;
+    if (token == null || token.isEmpty || _item.id <= 0) return;
+
+    setState(() => _isLoadingDetail = true);
+    try {
+      final detail = await auth!.service.fetchPsikotesAttemptDetail(
+        token: token,
+        attemptId: _item.id,
+      );
+      if (!mounted) return;
+      setState(() {
+        _applyAttemptDetail(detail);
+        _isLoadingDetail = false;
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() => _isLoadingDetail = false);
+      }
+    }
   }
 
   @override
@@ -252,7 +336,7 @@ class _DetailHasilPsikotesPageState extends State<DetailHasilPsikotesPage> {
             ],
           ),
           Text(
-            'Durasi : 38 Menit',
+            'Durasi : ${_item.durationMinutes} Menit',
             style: AppFonts.inter(
               fontSize: 12.5,
               fontWeight: FontWeight.w600,
@@ -266,6 +350,12 @@ class _DetailHasilPsikotesPageState extends State<DetailHasilPsikotesPage> {
 
   /// 2. Kartu Skor Akhir Evaluasi (Benchmark bar & analisis naratif)
   Widget _buildScoreSummaryCard() {
+    final safeMax = _item.maxScore > 0 ? _item.maxScore : 100;
+    final pct = ((_item.score / safeMax) * 100).round().clamp(0, 100);
+    final summaryDesc = _item.resultDescription.isNotEmpty
+        ? _item.resultDescription
+        : _item.categorySubtitle;
+
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
@@ -296,18 +386,21 @@ class _DetailHasilPsikotesPageState extends State<DetailHasilPsikotesPage> {
                   letterSpacing: 0.3,
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFEEF2FF),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  'Sangat Baik',
-                  style: AppFonts.inter(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.bold,
-                    color: const Color(0xFF2563EB),
+              Flexible(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFEEF2FF),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    _item.categoryTitle,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppFonts.inter(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.bold,
+                      color: const Color(0xFF2563EB),
+                    ),
                   ),
                 ),
               ),
@@ -330,7 +423,7 @@ class _DetailHasilPsikotesPageState extends State<DetailHasilPsikotesPage> {
                 ),
               ),
               Text(
-                '/${_item.maxScore}',
+                '/$safeMax',
                 style: AppFonts.inter(
                   fontSize: 16,
                   fontWeight: FontWeight.w600,
@@ -348,7 +441,7 @@ class _DetailHasilPsikotesPageState extends State<DetailHasilPsikotesPage> {
             child: SizedBox(
               height: 6,
               child: LinearProgressIndicator(
-                value: (_item.score / _item.maxScore).clamp(0.0, 1.0),
+                value: (_item.score / safeMax).clamp(0.0, 1.0),
                 backgroundColor: const Color(0xFFE5E7EB),
                 valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF2563EB)),
               ),
@@ -362,11 +455,11 @@ class _DetailHasilPsikotesPageState extends State<DetailHasilPsikotesPage> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                'Standar: 65',
+                'Standar: 65%',
                 style: AppFonts.inter(fontSize: 11, color: const Color(0xFF6B7280)),
               ),
               Text(
-                'Pencapaian: ${_item.score}%',
+                'Pencapaian: $pct%',
                 style: AppFonts.inter(
                   fontSize: 11.5,
                   fontWeight: FontWeight.bold,
@@ -374,7 +467,7 @@ class _DetailHasilPsikotesPageState extends State<DetailHasilPsikotesPage> {
                 ),
               ),
               Text(
-                'Maks: ${_item.maxScore}',
+                'Maks: $safeMax',
                 style: AppFonts.inter(fontSize: 11, color: const Color(0xFF6B7280)),
               ),
             ],
@@ -393,7 +486,7 @@ class _DetailHasilPsikotesPageState extends State<DetailHasilPsikotesPage> {
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
-                  'Logika Analitis & Numerik Kuat (Kategori Tinggi)',
+                  _item.categoryTitle,
                   style: AppFonts.inter(
                     fontSize: 14,
                     fontWeight: FontWeight.bold,
@@ -407,7 +500,7 @@ class _DetailHasilPsikotesPageState extends State<DetailHasilPsikotesPage> {
           const SizedBox(height: 10),
 
           Text(
-            'Peserta memiliki kapabilitas prima dalam mengidentifikasi pola hubungan abstrak, memecahkan silogisme deduktif, dan menghitung estimasi kuantitatif secara cepat dan akurat di bawah tekanan waktu.',
+            summaryDesc,
             style: AppFonts.inter(
               fontSize: 12.5,
               color: const Color(0xFF4B5563),
@@ -421,6 +514,11 @@ class _DetailHasilPsikotesPageState extends State<DetailHasilPsikotesPage> {
 
   /// 3. Section Statistik Akurasi (4 Kotak Statistik 2x2)
   Widget _buildAccuracySection() {
+    final total = _pembahasanList.length;
+    final correctCount = _pembahasanList.where((e) => !e.isSkipped && e.isCorrect).length;
+    final skippedCount = _pembahasanList.where((e) => e.isSkipped).length;
+    final wrongCount = total - correctCount - skippedCount;
+
     return Column(
       children: [
         Row(
@@ -435,7 +533,7 @@ class _DetailHasilPsikotesPageState extends State<DetailHasilPsikotesPage> {
               ),
             ),
             Text(
-              '45 Soal',
+              '$total Soal',
               style: AppFonts.inter(
                 fontSize: 12.5,
                 color: const Color(0xFF6B7280),
@@ -452,8 +550,8 @@ class _DetailHasilPsikotesPageState extends State<DetailHasilPsikotesPage> {
                 icon: Icons.check_circle_outline_rounded,
                 iconBg: const Color(0xFFDEF7EC),
                 iconColor: const Color(0xFF0E9F6E),
-                title: 'Jawaban Benar',
-                count: '40',
+                title: 'Jawaban Optimal',
+                count: '$correctCount',
                 badgeText: 'Soal',
                 badgeColor: const Color(0xFF0E9F6E),
               ),
@@ -464,8 +562,8 @@ class _DetailHasilPsikotesPageState extends State<DetailHasilPsikotesPage> {
                 icon: Icons.close_rounded,
                 iconBg: const Color(0xFFFDE8E8),
                 iconColor: const Color(0xFFE02424),
-                title: 'Jawaban Salah',
-                count: '5',
+                title: 'Perlu Ditingkatkan',
+                count: '$wrongCount',
                 badgeText: 'Soal',
                 badgeColor: const Color(0xFFE02424),
               ),
@@ -482,7 +580,7 @@ class _DetailHasilPsikotesPageState extends State<DetailHasilPsikotesPage> {
                 iconBg: const Color(0xFFF3F4F6),
                 iconColor: const Color(0xFF6B7280),
                 title: 'Dilewati / Kosong',
-                count: '0',
+                count: '$skippedCount',
                 badgeText: 'Soal',
                 badgeColor: const Color(0xFF6B7280),
               ),
@@ -494,7 +592,7 @@ class _DetailHasilPsikotesPageState extends State<DetailHasilPsikotesPage> {
                 iconBg: const Color(0xFFEEF2FF),
                 iconColor: const Color(0xFF2563EB),
                 title: 'Total Semua Soal',
-                count: '45',
+                count: '$total',
                 badgeText: 'Soal',
                 badgeColor: const Color(0xFF2563EB),
               ),
@@ -580,7 +678,17 @@ class _DetailHasilPsikotesPageState extends State<DetailHasilPsikotesPage> {
 
   /// 4. Filter Berdasarkan Status (Pill horizontal)
   Widget _buildStatusFilterChips() {
-    final filters = ['Semua (45)', 'Benar (40)', 'Salah (5)', 'Dilewati (0)'];
+    final total = _pembahasanList.length;
+    final correctCount = _pembahasanList.where((e) => !e.isSkipped && e.isCorrect).length;
+    final skippedCount = _pembahasanList.where((e) => e.isSkipped).length;
+    final wrongCount = total - correctCount - skippedCount;
+
+    final filters = [
+      ('semua', 'Semua ($total)'),
+      ('benar', 'Optimal ($correctCount)'),
+      ('salah', 'Kurang Optimal ($wrongCount)'),
+      ('dilewati', 'Dilewati ($skippedCount)'),
+    ];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -599,11 +707,11 @@ class _DetailHasilPsikotesPageState extends State<DetailHasilPsikotesPage> {
           physics: const BouncingScrollPhysics(),
           child: Row(
             children: filters.map((f) {
-              final isSelected = _selectedFilter == f;
+              final isSelected = _selectedStatusKey == f.$1;
               return Padding(
                 padding: const EdgeInsets.only(right: 8),
                 child: InkWell(
-                  onTap: () => setState(() => _selectedFilter = f),
+                  onTap: () => setState(() => _selectedStatusKey = f.$1),
                   borderRadius: BorderRadius.circular(20),
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
@@ -616,7 +724,7 @@ class _DetailHasilPsikotesPageState extends State<DetailHasilPsikotesPage> {
                       ),
                     ),
                     child: Text(
-                      f,
+                      f.$2,
                       style: AppFonts.inter(
                         fontSize: 12,
                         fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
@@ -635,6 +743,20 @@ class _DetailHasilPsikotesPageState extends State<DetailHasilPsikotesPage> {
 
   /// 5. Section Pembahasan Jawaban
   Widget _buildPembahasanSection() {
+    if (_isLoadingDetail) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 24),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    final filteredList = _pembahasanList.where((item) {
+      if (_selectedStatusKey == 'benar') return !item.isSkipped && item.isCorrect;
+      if (_selectedStatusKey == 'salah') return !item.isSkipped && !item.isCorrect;
+      if (_selectedStatusKey == 'dilewati') return item.isSkipped;
+      return true;
+    }).toList();
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -648,16 +770,29 @@ class _DetailHasilPsikotesPageState extends State<DetailHasilPsikotesPage> {
         ),
         const SizedBox(height: 2),
         Text(
-          'Menampilkan 45 Soal',
+          'Menampilkan ${filteredList.length} dari ${_pembahasanList.length} Soal',
           style: AppFonts.inter(
             fontSize: 12,
             color: const Color(0xFF6B7280),
           ),
         ),
         const SizedBox(height: 14),
-        ...List.generate(_pembahasanList.length, (index) {
-          final item = _pembahasanList[index];
+        ...List.generate(filteredList.length, (index) {
+          final item = filteredList[index];
           final isExpanded = _expandedMap[index] ?? false;
+          final Color badgeBg = item.isSkipped
+              ? const Color(0xFFF3F4F6)
+              : (item.isCorrect ? const Color(0xFFDEF7EC) : const Color(0xFFFDE8E8));
+          final Color badgeColor = item.isSkipped
+              ? const Color(0xFF6B7280)
+              : (item.isCorrect ? const Color(0xFF0E9F6E) : const Color(0xFFE02424));
+          final String badgeLabel =
+              item.isSkipped ? 'Dilewati' : (item.isCorrect ? 'Optimal' : 'Tinjau');
+          final IconData badgeIcon = item.isSkipped
+              ? Icons.remove_circle_outline_rounded
+              : (item.isCorrect
+                  ? Icons.check_circle_outline_rounded
+                  : Icons.info_outline_rounded);
 
           return Padding(
             padding: const EdgeInsets.only(bottom: 16),
@@ -678,7 +813,7 @@ class _DetailHasilPsikotesPageState extends State<DetailHasilPsikotesPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Baris Atas: Nomor Soal & Badge Benar
+                  // Baris Atas: Nomor Soal & Badge Status
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
@@ -714,24 +849,20 @@ class _DetailHasilPsikotesPageState extends State<DetailHasilPsikotesPage> {
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3.5),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFDEF7EC),
+                          color: badgeBg,
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(
-                              Icons.check_circle_outline_rounded,
-                              size: 14,
-                              color: Color(0xFF0E9F6E),
-                            ),
+                            Icon(badgeIcon, size: 14, color: badgeColor),
                             const SizedBox(width: 4),
                             Text(
-                              'Benar',
+                              badgeLabel,
                               style: AppFonts.inter(
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.bold,
-                                color: const Color(0xFF0E9F6E),
+                                color: badgeColor,
                               ),
                             ),
                           ],
@@ -760,17 +891,24 @@ class _DetailHasilPsikotesPageState extends State<DetailHasilPsikotesPage> {
                     width: double.infinity,
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFF3FAF7),
+                      color: item.isSkipped
+                          ? const Color(0xFFF9FAFB)
+                          : (item.isCorrect
+                              ? const Color(0xFFF3FAF7)
+                              : const Color(0xFFFEF2F2)),
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: const Color(0xFF84E1BC), width: 1),
+                      border: Border.all(
+                        color: item.isSkipped
+                            ? const Color(0xFFD1D5DB)
+                            : (item.isCorrect
+                                ? const Color(0xFF84E1BC)
+                                : const Color(0xFFFCA5A5)),
+                        width: 1,
+                      ),
                     ),
                     child: Row(
                       children: [
-                        const Icon(
-                          Icons.check_circle_outline_rounded,
-                          size: 18,
-                          color: Color(0xFF0E9F6E),
-                        ),
+                        Icon(badgeIcon, size: 18, color: badgeColor),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
@@ -778,7 +916,11 @@ class _DetailHasilPsikotesPageState extends State<DetailHasilPsikotesPage> {
                             style: AppFonts.inter(
                               fontSize: 13,
                               fontWeight: FontWeight.bold,
-                              color: const Color(0xFF03543F),
+                              color: item.isSkipped
+                                  ? const Color(0xFF374151)
+                                  : (item.isCorrect
+                                      ? const Color(0xFF03543F)
+                                      : const Color(0xFF991B1B)),
                             ),
                           ),
                         ),

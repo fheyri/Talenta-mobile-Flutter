@@ -19,71 +19,93 @@ class TesPsikologiPage extends StatefulWidget {
 }
 
 class _TesPsikologiPageState extends State<TesPsikologiPage> {
-  int _tokenBalance = 10; // Default matching screenshot "10 Token"
+  int _tokenBalance = 10; // Fallback guest mode
   bool _isLoading = false;
+  bool _hasRemoteData = false;
 
-  late final List<PsikotesModuleModel> _modules;
+  List<PsikotesModuleModel> _modules = PsikotesModuleModel.getDummyList();
 
   @override
   void initState() {
     super.initState();
-    _initModules();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _syncTokenBalance());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadData());
   }
 
-  void _initModules() {
-    _modules = PsikotesModuleModel.getDummyList();
-  }
-
-  void _openDetailSoal(PsikotesModuleModel module) {
-    Navigator.push(
+  Future<void> _openDetailSoal(PsikotesModuleModel module) async {
+    await Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => DetailSoalPage(
           module: module,
           initialTokenBalance: _tokenBalance,
           onTokenUpdated: (newBal) {
-            setState(() => _tokenBalance = newBal);
+            if (mounted) {
+              setState(() => _tokenBalance = newBal);
+            }
             context.read<AuthProvider?>()?.updateTokenBalance(newBal);
           },
           onBack: () => Navigator.pop(context),
         ),
       ),
     );
+    await _loadData();
   }
 
-  Future<void> _syncTokenBalance() async {
+  Future<void> _loadData() async {
     if (!mounted) return;
     final auth = context.read<AuthProvider?>();
     if (auth?.user != null) {
       setState(() => _tokenBalance = auth!.user!.tokenBalance);
     }
     final token = auth?.token;
-    if (token != null && token.isNotEmpty) {
-      final remoteBalance = await auth!.service.fetchTokenBalance(token);
-      if (mounted &&
-          remoteBalance != null &&
-          remoteBalance > _tokenBalance) {
-        setState(() => _tokenBalance = remoteBalance);
+    if (token == null || token.isEmpty) {
+      return;
+    }
+
+    setState(() => _isLoading = true);
+    try {
+      final results = await Future.wait<dynamic>([
+        auth!.service.fetchTokenBalance(token),
+        auth.service.fetchPsikotes(token: token).catchError((_) => _modules),
+      ]);
+      if (!mounted) return;
+      final remoteBalance = results[0] as int?;
+      final fetchedModules = results[1] as List<PsikotesModuleModel>;
+      setState(() {
+        if (remoteBalance != null) {
+          _tokenBalance = remoteBalance;
+        }
+        _modules = fetchedModules;
+        _hasRemoteData = true;
+        _isLoading = false;
+      });
+      if (remoteBalance != null) {
         await auth.updateTokenBalance(remoteBalance);
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _isLoading = false);
       }
     }
   }
 
-  void _showBeliTokenSheet() {
-    Navigator.push(
+  Future<void> _showBeliTokenSheet() async {
+    await Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => BeliTokenPage(
           currentBalance: _tokenBalance,
           onBalanceUpdated: (newBal) {
-            setState(() => _tokenBalance = newBal);
+            if (mounted) {
+              setState(() => _tokenBalance = newBal);
+            }
             context.read<AuthProvider?>()?.updateTokenBalance(newBal);
           },
           onBack: () => Navigator.pop(context),
         ),
       ),
     );
+    await _loadData();
   }
 
   void _showRiwayatHasil() {
@@ -91,141 +113,6 @@ class _TesPsikologiPageState extends State<TesPsikologiPage> {
       context,
       MaterialPageRoute(
         builder: (_) => const RiwayatPsikotesPage(),
-      ),
-    );
-  }
-
-  void _showMulaiTesDialog(PsikotesModuleModel module) {
-    showDialog(
-      context: context,
-      builder: (ctx) {
-        return AlertDialog(
-          backgroundColor: Colors.white,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-          title: Text(
-            'Mulai Tes?',
-            style: AppFonts.inter(
-              fontSize: 18,
-              fontWeight: FontWeight.bold,
-              color: const Color(0xFF111827),
-            ),
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                module.title,
-                style: AppFonts.inter(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
-                  color: const Color(0xFF0B1F9E),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Tes ini berdurasi ${module.duration} (${module.totalQuestions} butir soal) dan memerlukan ${module.tokenCost} token.',
-                style: AppFonts.inter(
-                  fontSize: 13,
-                  color: const Color(0xFF4B5563),
-                  height: 1.45,
-                ),
-              ),
-              const SizedBox(height: 14),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFEEF2FF),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.stars_rounded,
-                      size: 20,
-                      color: Color(0xFF2F5BEA),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Sisa tokenmu saat ini: $_tokenBalance Token',
-                        style: AppFonts.inter(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: const Color(0xFF2563EB),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: Text(
-                'Batal',
-                style: AppFonts.inter(
-                  color: const Color(0xFF6B7280),
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                Navigator.pop(ctx);
-                if (_tokenBalance >= module.tokenCost) {
-                  setState(() => _tokenBalance -= module.tokenCost);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('Memulai sesi tes ${module.title}...'),
-                      backgroundColor: const Color(0xFF0B1F9E),
-                      duration: const Duration(seconds: 2),
-                    ),
-                  );
-                } else {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: const Text('Token tidak mencukupi. Silakan beli token terlebih dahulu.'),
-                      backgroundColor: const Color(0xFFDC2626),
-                      duration: const Duration(seconds: 3),
-                      action: SnackBarAction(
-                        label: 'Beli Token',
-                        textColor: Colors.white,
-                        onPressed: _showBeliTokenSheet,
-                      ),
-                    ),
-                  );
-                }
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF0A2090),
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-              ),
-              child: Text(
-                'Mulai Sekarang',
-                style: AppFonts.inter(fontWeight: FontWeight.w600),
-              ),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  void _showSuccessSnack(String msg) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(msg),
-        backgroundColor: const Color(0xFF0B1F9E),
-        duration: const Duration(seconds: 2),
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       ),
     );
   }
@@ -293,6 +180,9 @@ class _TesPsikologiPageState extends State<TesPsikologiPage> {
 
   /// 2. Kartu "Token Saya" dengan Icon Bintang & Tombol "Beli Token"
   Widget _buildTokenCard() {
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final compact = screenWidth < 370;
+
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
@@ -306,7 +196,7 @@ class _TesPsikologiPageState extends State<TesPsikologiPage> {
           ),
         ],
       ),
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.all(compact ? 12 : 16),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
@@ -315,24 +205,24 @@ class _TesPsikologiPageState extends State<TesPsikologiPage> {
             child: Row(
               children: [
                 Container(
-                  width: 48,
-                  height: 48,
+                  width: compact ? 40 : 48,
+                  height: compact ? 40 : 48,
                   decoration: BoxDecoration(
                     color: const Color(0xFF0A2090),
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  padding: const EdgeInsets.all(8),
+                  padding: EdgeInsets.all(compact ? 6 : 8),
                   child: Image.asset(
                     'assets/images/token_star_icon.png',
                     fit: BoxFit.contain,
-                    errorBuilder: (_, __, ___) => const Icon(
+                    errorBuilder: (_, __, ___) => Icon(
                       Icons.stars_rounded,
                       color: Colors.white,
-                      size: 28,
+                      size: compact ? 24 : 28,
                     ),
                   ),
                 ),
-                const SizedBox(width: 12),
+                SizedBox(width: compact ? 10 : 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -347,31 +237,33 @@ class _TesPsikologiPageState extends State<TesPsikologiPage> {
                         ),
                       ),
                       const SizedBox(height: 2),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.baseline,
-                        textBaseline: TextBaseline.alphabetic,
-                        children: [
-                          Text(
-                            '$_tokenBalance',
-                            style: AppFonts.inter(
-                              fontSize: 24,
-                              fontWeight: FontWeight.bold,
-                              color: const Color(0xFF111827),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.baseline,
+                          textBaseline: TextBaseline.alphabetic,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              '$_tokenBalance',
+                              style: AppFonts.inter(
+                                fontSize: compact ? 20 : 24,
+                                fontWeight: FontWeight.bold,
+                                color: const Color(0xFF111827),
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 5),
-                          Flexible(
-                            child: Text(
+                            const SizedBox(width: 5),
+                            Text(
                               'Token',
                               maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
                               style: AppFonts.inter(
                                 fontSize: 13,
                                 color: const Color(0xFF6B7280),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ],
                   ),
@@ -386,7 +278,10 @@ class _TesPsikologiPageState extends State<TesPsikologiPage> {
             onTap: _showBeliTokenSheet,
             borderRadius: BorderRadius.circular(20),
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              padding: EdgeInsets.symmetric(
+                horizontal: compact ? 10 : 14,
+                vertical: compact ? 7 : 8,
+              ),
               decoration: BoxDecoration(
                 color: const Color(0xFFEEF2FF),
                 borderRadius: BorderRadius.circular(20),
@@ -403,7 +298,7 @@ class _TesPsikologiPageState extends State<TesPsikologiPage> {
                   Text(
                     'Beli Token',
                     style: AppFonts.inter(
-                      fontSize: 12.5,
+                      fontSize: compact ? 11.5 : 12.5,
                       fontWeight: FontWeight.w600,
                       color: const Color(0xFF2563EB),
                     ),
@@ -453,6 +348,36 @@ class _TesPsikologiPageState extends State<TesPsikologiPage> {
 
   /// 4. Daftar Kartu Modul Tes
   Widget _buildModulesList() {
+    if (_isLoading && !_hasRemoteData) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 28),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    if (_modules.isEmpty) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(24),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0xFFE5E7EB), width: 1.2),
+        ),
+        child: Column(
+          children: [
+            const Icon(Icons.quiz_outlined, size: 36, color: Color(0xFF9CA3AF)),
+            const SizedBox(height: 10),
+            Text(
+              'Belum ada modul tes psikotes aktif saat ini.',
+              textAlign: TextAlign.center,
+              style: AppFonts.inter(fontSize: 13.5, color: const Color(0xFF6B7280)),
+            ),
+          ],
+        ),
+      );
+    }
+
     return ListView.separated(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
@@ -544,19 +469,27 @@ class _TesPsikologiPageState extends State<TesPsikologiPage> {
 
             const SizedBox(height: 12),
 
-            // Chip Token (Pill biru muda: "2 TOKEN")
+            // Chip Token (Pill biru muda: "2 TOKEN" atau "GRATIS")
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 4.5),
               decoration: BoxDecoration(
-                color: const Color(0xFFEEF2FF),
+                color: module.sisaGratis > 0 || module.tokenCost == 0
+                    ? const Color(0xFFECFDF5)
+                    : const Color(0xFFEEF2FF),
                 borderRadius: BorderRadius.circular(14),
               ),
               child: Text(
-                '${module.tokenCost} TOKEN',
+                module.sisaGratis > 0
+                    ? 'GRATIS (${module.sisaGratis}x)'
+                    : module.tokenCost == 0
+                        ? 'GRATIS'
+                        : '${module.tokenCost} TOKEN',
                 style: AppFonts.inter(
                   fontSize: 11,
                   fontWeight: FontWeight.bold,
-                  color: const Color(0xFF2563EB),
+                  color: module.sisaGratis > 0 || module.tokenCost == 0
+                      ? const Color(0xFF047857)
+                      : const Color(0xFF2563EB),
                   letterSpacing: 0.3,
                 ),
               ),

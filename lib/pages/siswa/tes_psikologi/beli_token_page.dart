@@ -9,6 +9,7 @@ import 'pembayaran_token_page.dart';
 /// Model Paket Pembelian Token
 class TokenPackageOption {
   final String id;
+  final int? packageId;
   final String title;
   final String subtitle;
   final int price;
@@ -18,6 +19,7 @@ class TokenPackageOption {
 
   const TokenPackageOption({
     required this.id,
+    this.packageId,
     required this.title,
     required this.subtitle,
     required this.price,
@@ -49,18 +51,18 @@ class BeliTokenPage extends StatefulWidget {
 
 class _BeliTokenPageState extends State<BeliTokenPage> {
   late int _tokenBalance;
-  String _selectedPackageId = 'siap_kerja'; // Default terpilih sesuai screenshot
+  String _selectedPackageId = 'siap_kerja'; // Default fallback guest mode
   int _customTokenCount = 1;
+  bool _isLoadingPackages = false;
+  bool _hasRemotePackages = false;
 
-  late final List<TokenPackageOption> _presetPackages;
+  late List<TokenPackageOption> _presetPackages;
 
   @override
   void initState() {
     super.initState();
     final savedUserBalance = context.read<AuthProvider?>()?.user?.tokenBalance;
-    _tokenBalance = (savedUserBalance != null && savedUserBalance > widget.currentBalance)
-        ? savedUserBalance
-        : widget.currentBalance;
+    _tokenBalance = savedUserBalance ?? widget.currentBalance;
 
     _presetPackages = const [
       TokenPackageOption(
@@ -88,6 +90,66 @@ class _BeliTokenPageState extends State<BeliTokenPage> {
         ],
       ),
     ];
+
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadRemotePackages());
+  }
+
+  Future<void> _loadRemotePackages() async {
+    if (!mounted) return;
+    final auth = context.read<AuthProvider?>();
+    final token = auth?.token;
+    if (token == null || token.isEmpty) return;
+
+    setState(() => _isLoadingPackages = true);
+    try {
+      final results = await Future.wait<dynamic>([
+        auth!.service.fetchTokenPackages(token: token),
+        auth.service.fetchTokenBalance(token),
+      ]);
+      if (!mounted) return;
+      final rows = results[0] as List<Map<String, dynamic>>;
+      final remoteBalance = results[1] as int?;
+
+      final mapped = rows.map((row) {
+        final pkgId = (row['id'] as num?)?.toInt();
+        final jumlahToken = (row['jumlah_token'] as num?)?.toInt() ?? 1;
+        final harga = (row['harga'] as num?)?.toInt() ?? 0;
+        final nama = (row['nama'] ?? '$jumlahToken Token').toString();
+        return TokenPackageOption(
+          id: 'pkg_${pkgId ?? nama}',
+          packageId: pkgId,
+          title: nama,
+          subtitle: '$jumlahToken Token Tes Psikotes Resmi TALENTA',
+          price: harga,
+          totalTokens: jumlahToken,
+          breakdown: [
+            {'name': 'Kredit Saldo Ujian', 'token': '$jumlahToken Token'},
+            {'name': 'Masa Aktif Token', 'token': 'Tanpa Batas'},
+          ],
+        );
+      }).toList();
+
+      setState(() {
+        if (remoteBalance != null) {
+          _tokenBalance = remoteBalance;
+        }
+        if (mapped.isNotEmpty) {
+          _presetPackages = mapped;
+          _hasRemotePackages = true;
+          if (!mapped.any((e) => e.id == _selectedPackageId)) {
+            _selectedPackageId = mapped.first.id;
+          }
+        }
+        _isLoadingPackages = false;
+      });
+      if (remoteBalance != null) {
+        await auth.updateTokenBalance(remoteBalance);
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _isLoadingPackages = false);
+      }
+    }
   }
 
   int get _selectedPrice {
@@ -146,29 +208,41 @@ class _BeliTokenPageState extends State<BeliTokenPage> {
     return pkg.title;
   }
 
-  void _handleCheckout() {
+  TokenPackageOption? get _selectedPresetPackage {
+    if (_selectedPackageId == 'kustom' || _presetPackages.isEmpty) return null;
+    return _presetPackages.firstWhere(
+      (p) => p.id == _selectedPackageId,
+      orElse: () => _presetPackages.first,
+    );
+  }
+
+  Future<void> _handleCheckout() async {
     final addedTokens = _selectedTokens;
     final totalPrice = _selectedPrice;
     final packageName = _selectedPackageName;
+    final selectedPkg = _selectedPresetPackage;
 
-    Navigator.of(context).push(
+    await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => PembayaranTokenPage(
+          packageId: selectedPkg?.packageId,
           addedTokens: addedTokens,
           totalPrice: totalPrice,
           packageName: packageName,
           onPaymentSuccess: (tokens) {
+            if (!mounted) return;
+            final auth = context.read<AuthProvider?>();
+            final latestBalance = auth?.user?.tokenBalance;
             setState(() {
-              _tokenBalance += tokens;
+              _tokenBalance = latestBalance ?? (_tokenBalance + tokens);
             });
-            context.read<AuthProvider?>()?.updateTokenBalance(_tokenBalance);
-            if (widget.onBalanceUpdated != null) {
-              widget.onBalanceUpdated!(_tokenBalance);
-            }
+            auth?.updateTokenBalance(_tokenBalance);
+            widget.onBalanceUpdated?.call(_tokenBalance);
           },
         ),
       ),
     );
+    await _loadRemotePackages();
   }
 
   void _showCustomTokenPicker() {
@@ -259,11 +333,21 @@ class _BeliTokenPageState extends State<BeliTokenPage> {
                     children: [
                       _buildTokenCard(),
                       const SizedBox(height: 18),
-                      _buildPaketSiapKerjaCard(),
-                      const SizedBox(height: 16),
-                      _buildPaketPercobaanCard(),
-                      const SizedBox(height: 16),
-                      _buildKustomTokenCard(),
+                      if (_isLoadingPackages)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 28),
+                          child: Center(child: CircularProgressIndicator()),
+                        )
+                      else ...[
+                        for (int i = 0; i < _presetPackages.length; i++) ...[
+                          _buildPackageCard(_presetPackages[i]),
+                          if (i < _presetPackages.length - 1) const SizedBox(height: 16),
+                        ],
+                        if (!_hasRemotePackages) ...[
+                          const SizedBox(height: 16),
+                          _buildKustomTokenCard(),
+                        ],
+                      ],
                       const SizedBox(height: 24),
                       _buildRingkasanSection(),
                       const SizedBox(height: 24),
@@ -434,9 +518,8 @@ class _BeliTokenPageState extends State<BeliTokenPage> {
     );
   }
 
-  /// 3. Kartu Paket Siap Kerja (Selected di Mockup)
-  Widget _buildPaketSiapKerjaCard() {
-    final pkg = _presetPackages[0];
+  /// Kartu Paket Token Dinamis
+  Widget _buildPackageCard(TokenPackageOption pkg) {
     final isSelected = _selectedPackageId == pkg.id;
 
     return InkWell(
@@ -472,12 +555,15 @@ class _BeliTokenPageState extends State<BeliTokenPage> {
                     children: [
                       Row(
                         children: [
-                          Text(
-                            pkg.title,
-                            style: AppFonts.inter(
-                              fontSize: 17,
-                              fontWeight: FontWeight.bold,
-                              color: const Color(0xFF111827),
+                          Flexible(
+                            child: Text(
+                              pkg.title,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppFonts.inter(
+                                fontSize: 17,
+                                fontWeight: FontWeight.bold,
+                                color: const Color(0xFF111827),
+                              ),
                             ),
                           ),
                           if (isSelected) ...[
@@ -511,131 +597,7 @@ class _BeliTokenPageState extends State<BeliTokenPage> {
                     ],
                   ),
                 ),
-                Text(
-                  _formatRupiah(pkg.price),
-                  style: AppFonts.inter(
-                    fontSize: 17,
-                    fontWeight: FontWeight.bold,
-                    color: const Color(0xFF111827),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            ...pkg.breakdown.map((item) {
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        item['name']!,
-                        style: AppFonts.inter(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                          color: const Color(0xFF111827),
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Text(
-                      item['token']!,
-                      style: AppFonts.inter(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.bold,
-                        color: const Color(0xFF111827),
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            }),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// 4. Kartu Paket Percobaan (Unselected di Mockup)
-  Widget _buildPaketPercobaanCard() {
-    final pkg = _presetPackages[1];
-    final isSelected = _selectedPackageId == pkg.id;
-
-    return InkWell(
-      onTap: () => setState(() => _selectedPackageId = pkg.id),
-      borderRadius: BorderRadius.circular(14),
-      child: Container(
-        decoration: BoxDecoration(
-          color: isSelected ? const Color(0xFFF9FAFF) : Colors.white,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: isSelected ? const Color(0xFF5B86E5) : const Color(0xFFE5E7EB),
-            width: isSelected ? 1.6 : 1.2,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.02),
-              blurRadius: 8,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Text(
-                            pkg.title,
-                            style: AppFonts.inter(
-                              fontSize: 17,
-                              fontWeight: FontWeight.bold,
-                              color: const Color(0xFF111827),
-                            ),
-                          ),
-                          if (isSelected) ...[
-                            const SizedBox(width: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF0A2090),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Text(
-                                'Dipilih',
-                                style: AppFonts.inter(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.white,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        pkg.subtitle,
-                        style: AppFonts.inter(
-                          fontSize: 12.5,
-                          color: const Color(0xFF4B5563),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+                const SizedBox(width: 8),
                 Text(
                   _formatRupiah(pkg.price),
                   style: AppFonts.inter(

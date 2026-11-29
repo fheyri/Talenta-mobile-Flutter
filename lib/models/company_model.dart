@@ -1,3 +1,5 @@
+import 'lowongan_model.dart';
+
 /// Model Item Lowongan pada Detail Perusahaan
 class CompanyJobItem {
   final int id;
@@ -11,6 +13,7 @@ class CompanyJobItem {
   final String workMode; // e.g. "On Site", "Remote", "Hybrid"
   final String deadline; // e.g. "17 Oktober 2026"
   final bool isClosed;
+  final LowonganModel? rawJob;
 
   const CompanyJobItem({
     required this.id,
@@ -24,24 +27,57 @@ class CompanyJobItem {
     this.workMode = 'On Site',
     required this.deadline,
     this.isClosed = false,
+    this.rawJob,
   });
 
-  String get locationFormatted => '$city, $province';
+  String get locationFormatted =>
+      province.isNotEmpty ? '$city, $province' : city;
   String get tagFormatted => '$employmentType ( $workMode )';
 
   factory CompanyJobItem.fromJson(Map<String, dynamic> json) {
+    final rawLokasi = (json['lokasi'] ?? '').toString().trim();
+    final lokasiParts = rawLokasi
+        .split(',')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    final city = (json['city'] ??
+            json['kota'] ??
+            (lokasiParts.isNotEmpty ? lokasiParts.first : 'Indonesia'))
+        .toString();
+    final province = (json['province'] ??
+            json['provinsi'] ??
+            (lokasiParts.length > 1 ? lokasiParts.sublist(1).join(', ') : ''))
+        .toString();
+    final rawType =
+        (json['employment_type'] ?? json['tipe_kerja'] ?? json['tipe'] ?? 'Full Time')
+            .toString();
+    final workMode = (json['work_mode'] ??
+            json['sistem_kerja'] ??
+            (rawType.toLowerCase().contains('remote')
+                ? 'Remote'
+                : rawType.toLowerCase().contains('hybrid')
+                    ? 'Hybrid'
+                    : 'On Site'))
+        .toString();
+
     return CompanyJobItem(
-      id: json['id'] as int? ?? 0,
+      id: (json['id'] as num?)?.toInt() ?? 0,
       title: (json['title'] ?? json['judul'] ?? '').toString(),
-      companyName: (json['company_name'] ?? json['perusahaan'] ?? '').toString(),
-      companyLogoUrl: json['company_logo_url'] as String?,
-      companyLogoTag: json['company_logo_tag'] as String?,
-      city: (json['city'] ?? json['kota'] ?? 'Jakarta Selatan').toString(),
-      province: (json['province'] ?? json['provinsi'] ?? 'DKI Jakarta').toString(),
-      employmentType: (json['employment_type'] ?? json['tipe_kerja'] ?? 'Full Time').toString(),
-      workMode: (json['work_mode'] ?? json['sistem_kerja'] ?? 'On Site').toString(),
-      deadline: (json['deadline'] ?? json['batas'] ?? '17 Oktober 2026').toString(),
+      companyName:
+          (json['company_name'] ?? json['nama_perusahaan'] ?? json['perusahaan'] ?? '')
+              .toString(),
+      companyLogoUrl: (json['company_logo_url'] ?? json['logo_url']) as String?,
+      companyLogoTag: (json['company_logo_tag'] ?? json['logo_tag']) as String?,
+      city: city,
+      province: province,
+      employmentType: rawType,
+      workMode: workMode,
+      deadline: (json['deadline'] ?? json['batas'] ?? json['batas_waktu'] ?? '').toString(),
       isClosed: json['is_closed'] as bool? ?? false,
+      rawJob: (json.containsKey('judul') || json.containsKey('deskripsi') || json.containsKey('lokasi'))
+          ? LowonganModel.fromJson(json)
+          : null,
     );
   }
 
@@ -116,25 +152,45 @@ class CompanyModel {
           .toList();
     }
 
+    final hasExplicitJobs = jobsJson != null || json.containsKey('jobs');
     final name = (json['name'] ?? json['nama'] ?? '').toString();
-    final defaultJobs = parsedJobs.isEmpty ? _buildDefaultJobsFor(name) : parsedJobs;
+    final effectiveJobs =
+        (parsedJobs.isEmpty && !hasExplicitJobs) ? const <CompanyJobItem>[] : parsedJobs;
+
+    final rawLokasi = (json['lokasi'] ?? json['alamat'] ?? '').toString().trim();
+    final lokasiParts = rawLokasi
+        .split(',')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    final city = (json['city'] ??
+            json['kota'] ??
+            (lokasiParts.isNotEmpty ? lokasiParts.first : 'Indonesia'))
+        .toString();
+    final province = (json['province'] ??
+            json['provinsi'] ??
+            (lokasiParts.length > 1 ? lokasiParts.sublist(1).join(', ') : ''))
+        .toString();
 
     return CompanyModel(
-      id: json['id'] as int? ?? 0,
-      logoUrl: json['logo_url'] as String?,
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      logoUrl: (json['logo_url'] ?? json['logo']) as String?,
       logoTag: json['logo_tag'] as String?,
       name: name,
-      industry: (json['industry'] ?? json['industri'] ?? 'Teknologi IT').toString(),
+      industry: (json['industry'] ?? json['industri'] ?? 'Industri Mitra').toString(),
       isVerified: json['is_verified'] as bool? ?? true,
-      city: (json['city'] ?? json['kota'] ?? 'Jakarta Selatan').toString(),
-      province: (json['province'] ?? json['provinsi'] ?? 'DKI Jakarta').toString(),
-      websiteUrl: (json['website_url'] ?? 'https://www.bca.co.id').toString(),
-      partnerLabel: (json['partner_label'] ?? 'BUMN Mitra').toString(),
-      about: (json['about'] ?? json['deskripsi'] ??
-              'PT Bank Central Asia Tbk (BCA) adalah perusahaan yang bergerak di sektor keuangan dan industri perbankan, yang menyediakan layanan perbankan transaksi, ritel, komersial, dan korporasi, serta memperluas bisnisnya ke bidang pembiayaan, asuransi, pasar modal, dan perbankan digital.')
+      city: city,
+      province: province,
+      websiteUrl: (json['website_url'] ?? json['website'] ?? '').toString(),
+      partnerLabel: (json['partner_label'] ?? json['source'] ?? 'Mitra Industri').toString(),
+      about: (json['about'] ??
+              json['deskripsi'] ??
+              'Perusahaan mitra BKK SMK Negeri 1 Cibinong yang membuka peluang karier bagi talenta muda.')
           .toString(),
-      openJobsCount: (json['open_jobs_count'] ?? json['jumlah_lowongan'] as num?)?.toInt() ?? defaultJobs.length,
-      jobs: defaultJobs,
+      openJobsCount:
+          (json['open_jobs_count'] ?? json['jumlah_lowongan'] as num?)?.toInt() ??
+              effectiveJobs.length,
+      jobs: effectiveJobs,
     );
   }
 

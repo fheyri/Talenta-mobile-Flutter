@@ -7,6 +7,7 @@ import '../core/app_config.dart';
 import '../models/app_user.dart';
 import '../models/company_model.dart';
 import '../models/lowongan_model.dart';
+import '../models/psikotes_module_model.dart';
 import 'api_exception.dart';
 
 class LoginResult {
@@ -198,10 +199,10 @@ class AuthService {
     return res ?? const <LowonganModel>[];
   }
 
-  Future<List<Map<String, dynamic>>?> fetchNotifications() async {
+  Future<List<Map<String, dynamic>>?> fetchNotifications({String? token}) async {
     try {
       final res = await _send(
-        () => http.get(_uri('/notifications'), headers: _headers()),
+        () => http.get(_uri('/notifications'), headers: _headers(token: token)),
       );
       final body = _decode(res);
       if (res.statusCode == 200 && body['data'] is List) {
@@ -213,6 +214,65 @@ class AuthService {
     } catch (_) {
       return null;
     }
+    return null;
+  }
+
+  Future<void> markNotificationsRead({String? token}) async {
+    try {
+      await _send(
+        () => http.post(
+          _uri('/notifications/read'),
+          headers: _headers(token: token),
+        ),
+      );
+    } catch (_) {}
+  }
+
+  Future<Map<String, dynamic>?> fetchJobDetail(
+    int jobId, {
+    String? token,
+  }) async {
+    try {
+      final res = await _send(
+        () => http.get(_uri('/jobs/$jobId'), headers: _headers(token: token)),
+      );
+      final body = _decode(res);
+      if (res.statusCode == 200 && body['data'] is Map) {
+        return Map<String, dynamic>.from(body['data'] as Map);
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<List<LowonganModel>?> fetchBookmarks(String token) async {
+    try {
+      final res = await _send(
+        () => http.get(_uri('/bookmarks'), headers: _headers(token: token)),
+      );
+      final body = _decode(res);
+      if (res.statusCode == 200 && body['data'] is List) {
+        return (body['data'] as List)
+            .whereType<Map>()
+            .map((item) => LowonganModel.fromJson(Map<String, dynamic>.from(item)))
+            .toList();
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<List<Map<String, dynamic>>?> fetchJobHistory(String token) async {
+    try {
+      final res = await _send(
+        () => http.get(_uri('/jobs-history'), headers: _headers(token: token)),
+      );
+      final body = _decode(res);
+      if (res.statusCode == 200 && body['data'] is List) {
+        return (body['data'] as List)
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+      }
+    } catch (_) {}
     return null;
   }
 
@@ -262,6 +322,22 @@ class AuthService {
     return false;
   }
 
+  Future<CompanyModel?> fetchCompanyDetail(
+    int companyId, {
+    String? token,
+  }) async {
+    try {
+      final res = await _send(
+        () => http.get(_uri('/companies/$companyId'), headers: _headers(token: token)),
+      );
+      final body = _decode(res);
+      if (res.statusCode == 200 && body['data'] is Map) {
+        return CompanyModel.fromJson(Map<String, dynamic>.from(body['data'] as Map));
+      }
+    } catch (_) {}
+    return null;
+  }
+
   Future<int?> fetchTokenBalance(String token) async {
     try {
       final res = await _send(
@@ -276,7 +352,141 @@ class AuthService {
     return null;
   }
 
+  Future<List<PsikotesModuleModel>> fetchPsikotes({String? token}) async {
+    final body = await _requestJson(
+      () => http.get(_uri('/psikotes'), headers: _headers(token: token)),
+    );
+    final list = body['data'];
+    if (list is List) {
+      return list
+          .whereType<Map>()
+          .map((e) => PsikotesModuleModel.fromJson(Map<String, dynamic>.from(e)))
+          .toList();
+    }
+    return const <PsikotesModuleModel>[];
+  }
+
+  Future<Map<String, dynamic>> startPsikotes({
+    required String token,
+    required int testId,
+  }) {
+    return _requestJson(
+      () => http.post(
+        _uri('/psikotes/$testId/start'),
+        headers: _headers(token: token),
+      ),
+    );
+  }
+
+  Future<Map<String, dynamic>> submitPsikotesAnswer({
+    required String token,
+    required int attemptId,
+    required int questionId,
+    required int optionId,
+  }) {
+    return _requestJson(
+      () => http.post(
+        _uri('/psikotes/attempts/$attemptId/answer'),
+        headers: _headers(token: token),
+        body: jsonEncode({
+          'question_id': questionId,
+          'option_id': optionId,
+        }),
+      ),
+    );
+  }
+
+  Future<Map<String, dynamic>> submitPsikotes({
+    required String token,
+    required int attemptId,
+  }) {
+    return _requestJson(
+      () => http.post(
+        _uri('/psikotes/attempts/$attemptId/submit'),
+        headers: _headers(token: token),
+      ),
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> fetchPsikotesHistory(String token) async {
+    final body = await _requestJson(
+      () => http.get(_uri('/psikotes/history'), headers: _headers(token: token)),
+    );
+    final list = body['data'];
+    if (list is List) {
+      return list
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+    }
+    return const <Map<String, dynamic>>[];
+  }
+
+  Future<Map<String, dynamic>> fetchPsikotesAttemptDetail({
+    required String token,
+    required int attemptId,
+  }) {
+    return _requestJson(
+      () => http.get(
+        _uri('/psikotes/attempts/$attemptId'),
+        headers: _headers(token: token),
+      ),
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> fetchTokenPackages({String? token}) async {
+    final body = await _requestJson(
+      () => http.get(_uri('/tokens/packages'), headers: _headers(token: token)),
+    );
+    final list = body['data'];
+    if (list is List) {
+      return list
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+    }
+    return const <Map<String, dynamic>>[];
+  }
+
+  Future<Map<String, dynamic>> purchaseTokenPackage({
+    required String token,
+    required int packageId,
+  }) {
+    return _requestJson(
+      () => http.post(
+        _uri('/tokens/purchase'),
+        headers: _headers(token: token),
+        body: jsonEncode({'package_id': packageId}),
+      ),
+    );
+  }
+
+  Future<Map<String, dynamic>> confirmSandboxTokenPurchase({
+    required String token,
+    required String orderId,
+    required String paymentType,
+  }) {
+    return _requestJson(
+      () => http.post(
+        _uri('/tokens/purchases/$orderId/confirm'),
+        headers: _headers(token: token),
+        body: jsonEncode({'payment_type': paymentType}),
+      ),
+    );
+  }
+
   // ---------------------------------------------------------------- helpers
+
+  Future<Map<String, dynamic>> _requestJson(
+    Future<http.Response> Function() request,
+  ) async {
+    final res = await _send(request);
+    final body = _decode(res);
+    if (res.statusCode >= 200 && res.statusCode < 300) {
+      return body;
+    }
+    throw _errorFrom(res.statusCode, body);
+  }
 
   Future<http.Response> _send(Future<http.Response> Function() request) async {
     try {
