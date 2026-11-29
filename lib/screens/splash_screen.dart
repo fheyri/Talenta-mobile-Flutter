@@ -1,16 +1,19 @@
-import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../core/app_fonts.dart';
-import '../core/app_theme.dart';
+import 'login_screen.dart';
 import 'role_selection_screen.dart';
 
-/// Layar 1: Splash "Mulai" (Parisian Luxury Haute-Couture Edition)
-/// - Logo T anggun muncul dengan soft bloom & subtle organic float.
-/// - Teks TALENTA di bawah logo muncul dengan animasi mewah ala studio Paris:
-///   transisi slide-up halus, ekspansi skala lembut, dan kilau cahaya (luminous sheen sweep).
-/// - Tagline dan tombol "Mulai" muncul bertahap (staggered cascade) dengan feedback sentuh interaktif.
-/// - Halaman pertama tanpa tombol back.
+/// Layar 1: Onboarding / Masuk & Mulai TALENTA
+/// - Latar belakang putih bersih (#FFFFFF) mengikuti SafeArea perangkat pengguna (tanpa notch/indicator iOS palsu).
+/// - Logo horizontal TALENTA berwarna hitam dengan aksen kuning-oranye.
+/// - Ilustrasi kolase talenta, ikon karier, dan badge "+200k" di bagian tengah.
+/// - Headline tebal 2 baris: "Temukan Peluang\nKariermu Mulai Hari Ini."
+/// - Dua tombol aksi dengan sudut membulat (radius 14):
+///   1. "Mulai" (Biru tua royal #031A88, teks putih tebal) -> menuju RoleSelectionScreen.
+///   2. "Saya Sudah Memiliki Akun" (Abu-abu muda #EAEAEA, teks hitam) -> menuju LoginScreen.
+/// - Footer copyright: "© 2026 TALENTA BKK OS. Seluruh hak cipta dilindungi."
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
 
@@ -19,132 +22,55 @@ class SplashScreen extends StatefulWidget {
 }
 
 class _SplashScreenState extends State<SplashScreen>
-    with TickerProviderStateMixin {
+    with SingleTickerProviderStateMixin {
   late final AnimationController _entranceController;
-  late final AnimationController _floatController;
+  late final Animation<double> _logoFade;
+  late final Animation<double> _collageFade;
+  late final Animation<Offset> _collageSlide;
+  late final Animation<double> _contentFade;
+  late final Animation<Offset> _contentSlide;
 
-  // Animasi Logo T
-  late final Animation<double> _logoOpacity;
-  late final Animation<double> _logoScale;
-  late final Animation<Offset> _logoSlide;
-
-  // Animasi Teks TALENTA (Parisian Luxury Reveal)
-  late final Animation<double> _talentaOpacity;
-  late final Animation<double> _talentaScale;
-  late final Animation<Offset> _talentaSlide;
-  late final Animation<double> _talentaSheen;
-
-  // Animasi Tagline
-  late final Animation<double> _taglineOpacity;
-  late final Animation<Offset> _taglineSlide;
-
-  // Animasi Tombol Mulai
-  late final Animation<double> _buttonOpacity;
-  late final Animation<Offset> _buttonSlide;
-
-  bool _isButtonPressed = false;
+  bool _isPrimaryPressed = false;
+  bool _isSecondaryPressed = false;
 
   @override
   void initState() {
     super.initState();
-
-    // 1. Controller untuk rangkaian entrance mewah (1800 ms)
     _entranceController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1800),
+      duration: const Duration(milliseconds: 1100),
     );
 
-    // 2. Controller ambient float halus berulang (3200 ms) untuk rasa "hidup"
-    _floatController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 3200),
-    )..repeat(reverse: true);
+    _logoFade = CurvedAnimation(
+      parent: _entranceController,
+      curve: const Interval(0.0, 0.45, curve: Curves.easeOut),
+    );
 
-    // --- LOGO T (0.05 - 0.45) ---
-    _logoOpacity = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(
-        parent: _entranceController,
-        curve: const Interval(0.05, 0.42, curve: Curves.easeOutCubic),
-      ),
+    _collageFade = CurvedAnimation(
+      parent: _entranceController,
+      curve: const Interval(0.15, 0.70, curve: Curves.easeOutCubic),
     );
-    _logoScale = Tween<double>(begin: 0.82, end: 1.0).animate(
-      CurvedAnimation(
-        parent: _entranceController,
-        curve: const Interval(0.05, 0.50, curve: Curves.easeOutBack),
-      ),
-    );
-    _logoSlide = Tween<Offset>(
-      begin: const Offset(0, 0.20),
+    _collageSlide = Tween<Offset>(
+      begin: const Offset(0, 0.06),
       end: Offset.zero,
     ).animate(
       CurvedAnimation(
         parent: _entranceController,
-        curve: const Interval(0.05, 0.48, curve: Curves.easeOutQuart),
+        curve: const Interval(0.15, 0.70, curve: Curves.easeOutQuart),
       ),
     );
 
-    // --- TEKS TALENTA (0.28 - 0.70) (Parisian Haute-Couture Slide & Sheen) ---
-    _talentaOpacity = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(
-        parent: _entranceController,
-        curve: const Interval(0.28, 0.60, curve: Curves.easeOut),
-      ),
+    _contentFade = CurvedAnimation(
+      parent: _entranceController,
+      curve: const Interval(0.35, 1.0, curve: Curves.easeOutCubic),
     );
-    _talentaScale = Tween<double>(begin: 0.90, end: 1.0).animate(
-      CurvedAnimation(
-        parent: _entranceController,
-        curve: const Interval(0.28, 0.68, curve: Curves.easeOutCubic),
-      ),
-    );
-    _talentaSlide = Tween<Offset>(
-      begin: const Offset(0, 0.35),
+    _contentSlide = Tween<Offset>(
+      begin: const Offset(0, 0.10),
       end: Offset.zero,
     ).animate(
       CurvedAnimation(
         parent: _entranceController,
-        curve: const Interval(0.28, 0.70, curve: Curves.easeOutQuart),
-      ),
-    );
-
-    // Kilau cahaya diagonal melintasi teks TALENTA setelah tiba di posisinya (0.55 - 0.88)
-    _talentaSheen = Tween<double>(begin: -1.2, end: 1.6).animate(
-      CurvedAnimation(
-        parent: _entranceController,
-        curve: const Interval(0.55, 0.88, curve: Curves.easeInOutCubic),
-      ),
-    );
-
-    // --- TAGLINE (0.58 - 0.85) ---
-    _taglineOpacity = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(
-        parent: _entranceController,
-        curve: const Interval(0.58, 0.85, curve: Curves.easeOut),
-      ),
-    );
-    _taglineSlide = Tween<Offset>(
-      begin: const Offset(0, 0.25),
-      end: Offset.zero,
-    ).animate(
-      CurvedAnimation(
-        parent: _entranceController,
-        curve: const Interval(0.58, 0.85, curve: Curves.easeOutCubic),
-      ),
-    );
-
-    // --- TOMBOL MULAI (0.72 - 1.0) ---
-    _buttonOpacity = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(
-        parent: _entranceController,
-        curve: const Interval(0.72, 0.98, curve: Curves.easeOut),
-      ),
-    );
-    _buttonSlide = Tween<Offset>(
-      begin: const Offset(0, 0.30),
-      end: Offset.zero,
-    ).animate(
-      CurvedAnimation(
-        parent: _entranceController,
-        curve: const Interval(0.72, 1.0, curve: Curves.easeOutCubic),
+        curve: const Interval(0.35, 1.0, curve: Curves.easeOutQuart),
       ),
     );
 
@@ -154,184 +80,106 @@ class _SplashScreenState extends State<SplashScreen>
   @override
   void dispose() {
     _entranceController.dispose();
-    _floatController.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.white,
-      body: Stack(
-        children: [
-          // Ambient Glow Halus di Tengah Atas (Menciptakan depth & kemewahan)
-          Positioned(
-            top: MediaQuery.of(context).size.height * 0.18,
-            left: 0,
-            right: 0,
-            child: Center(
-              child: AnimatedBuilder(
-                animation: _floatController,
-                builder: (context, child) {
-                  final scale = 1.0 + (_floatController.value * 0.08);
-                  return Transform.scale(
-                    scale: scale,
-                    child: Container(
-                      width: 280,
-                      height: 280,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: RadialGradient(
-                          colors: [
-                            const Color(0xFFDCEBFC).withOpacity(0.55),
-                            const Color(0xFFEEF5FE).withOpacity(0.20),
-                            Colors.white.withOpacity(0.0),
-                          ],
-                        ),
-                      ),
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final horizontalPad = screenWidth < 360 ? 24.0 : 34.0;
+    final headlineSize = screenWidth < 360 ? 20.0 : 22.5;
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.dark.copyWith(
+        statusBarColor: Colors.transparent,
+        systemNavigationBarColor: Colors.white,
+        systemNavigationBarIconBrightness: Brightness.dark,
+      ),
+      child: Scaffold(
+        backgroundColor: Colors.white,
+        body: SafeArea(
+          minimum: const EdgeInsets.only(top: 12, bottom: 12),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final compactHeight = constraints.maxHeight < 600;
+              final collageWidget = SlideTransition(
+                position: _collageSlide,
+                child: FadeTransition(
+                  opacity: _collageFade,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 10,
                     ),
-                  );
-                },
-              ),
-            ),
-          ),
-
-          SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Column(
-                children: [
-                  const Spacer(flex: 3),
-
-                  // 1. LOGO T dengan animasi bloom, subtle float, dan scale
-                  SlideTransition(
-                    position: _logoSlide,
-                    child: FadeTransition(
-                      opacity: _logoOpacity,
-                      child: ScaleTransition(
-                        scale: _logoScale,
-                        child: AnimatedBuilder(
-                          animation: _floatController,
-                          builder: (context, child) {
-                            final floatOffset = math.sin(_floatController.value * 2 * math.pi) * 3.5;
-                            return Transform.translate(
-                              offset: Offset(0, floatOffset),
-                              child: child,
-                            );
-                          },
-                          child: Center(
-                            child: Image.asset(
-                              'assets/images/logo.png',
-                              width: 133,
-                              fit: BoxFit.contain,
-                            ),
+                    child: Center(
+                      child: Container(
+                        constraints: BoxConstraints(
+                          maxHeight: compactHeight ? 220 : double.infinity,
+                        ),
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [
+                              Color(0xFFF8FAFF),
+                              Color(0xFFEEF4FF),
+                            ],
+                          ),
+                          borderRadius: BorderRadius.circular(24),
+                          border: Border.all(
+                            color: const Color(0xFFE2E8F0),
+                            width: 1,
+                          ),
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(18),
+                          child: Image.asset(
+                            'assets/images/onboarding_collage.png',
+                            fit: BoxFit.contain,
+                            filterQuality: FilterQuality.high,
                           ),
                         ),
                       ),
                     ),
                   ),
+                ),
+              );
 
-                  const SizedBox(height: 20),
-
-                  // 2. TEKS TALENTA DENGAN ANIMASI PARSIAN LUXURY REVEAL & LUMINOUS SHEEN
-                  SlideTransition(
-                    position: _talentaSlide,
-                    child: FadeTransition(
-                      opacity: _talentaOpacity,
-                      child: ScaleTransition(
-                        scale: _talentaScale,
-                        child: Center(
-                          child: AnimatedBuilder(
-                            animation: _entranceController,
-                            builder: (context, child) {
-                              return Stack(
-                                alignment: Alignment.center,
-                                children: [
-                                  // Gambar teks TALENTA asli
-                                  Image.asset(
-                                    'assets/images/logo_text.png',
-                                    width: 265,
-                                    fit: BoxFit.contain,
-                                  ),
-
-                                  // Luminous Sheen Sweep: Kilau cahaya berlian ala luxury brand
-                                  if (_entranceController.value >= 0.55 &&
-                                      _entranceController.value <= 0.92)
-                                    Positioned.fill(
-                                      child: ClipRect(
-                                        child: Transform.translate(
-                                          offset: Offset(
-                                            _talentaSheen.value * 265,
-                                            0,
-                                          ),
-                                          child: Transform.rotate(
-                                            angle: 0.35,
-                                            child: Container(
-                                              width: 60,
-                                              decoration: BoxDecoration(
-                                                gradient: LinearGradient(
-                                                  colors: [
-                                                    Colors.white.withOpacity(0.0),
-                                                    Colors.white.withOpacity(0.65),
-                                                    Colors.white.withOpacity(0.0),
-                                                  ],
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                              );
-                            },
+              final bottomContent = SlideTransition(
+                position: _contentSlide,
+                child: FadeTransition(
+                  opacity: _contentFade,
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: horizontalPad),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'Temukan Peluang\nKariermu Mulai Hari Ini.',
+                          textAlign: TextAlign.center,
+                          style: AppFonts.poppins(
+                            fontSize: headlineSize,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.black,
+                            height: 1.32,
+                            letterSpacing: -0.3,
                           ),
                         ),
-                      ),
-                    ),
-                  ),
 
-                  const SizedBox(height: 18),
+                        SizedBox(height: compactHeight ? 18 : 26),
 
-                  // 3. TAGLINE 3 BARIS DENGAN STAGGERED FADE & SLIDE ELEGAN
-                  SlideTransition(
-                    position: _taglineSlide,
-                    child: FadeTransition(
-                      opacity: _taglineOpacity,
-                      child: Text(
-                        'Platform Terintegrasi untuk Pengelolaan\ninformasi dan Peluang Karier\nSiswa dan Alumni',
-                        textAlign: TextAlign.center,
-                        style: AppFonts.inter(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.navy,
-                          height: 1.35,
-                          letterSpacing: -0.1,
-                        ),
-                      ),
-                    ),
-                  ),
-
-                  const Spacer(flex: 4),
-
-                  // 4. TOMBOL MULAI DENGAN TRANSISI HALUS & SENTUHAN INTERAKTIF
-                  SlideTransition(
-                    position: _buttonSlide,
-                    child: FadeTransition(
-                      opacity: _buttonOpacity,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 22),
-                        child: GestureDetector(
-                          onTapDown: (_) => setState(() => _isButtonPressed = true),
-                          onTapUp: (_) => setState(() => _isButtonPressed = false),
-                          onTapCancel: () => setState(() => _isButtonPressed = false),
+                        // Tombol 1: "Mulai" (Biru Tua Royal #031A88)
+                        GestureDetector(
+                          onTapDown: (_) => setState(() => _isPrimaryPressed = true),
+                          onTapUp: (_) => setState(() => _isPrimaryPressed = false),
+                          onTapCancel: () => setState(() => _isPrimaryPressed = false),
                           child: AnimatedScale(
-                            scale: _isButtonPressed ? 0.96 : 1.0,
-                            duration: const Duration(milliseconds: 140),
-                            curve: Curves.easeInOut,
+                            scale: _isPrimaryPressed ? 0.98 : 1.0,
+                            duration: const Duration(milliseconds: 120),
                             child: SizedBox(
                               width: double.infinity,
-                              height: 44,
+                              height: 52,
                               child: ElevatedButton(
                                 onPressed: () {
                                   Navigator.of(context).push(
@@ -341,17 +189,18 @@ class _SplashScreenState extends State<SplashScreen>
                                   );
                                 },
                                 style: ElevatedButton.styleFrom(
-                                  backgroundColor: AppColors.primary,
+                                  backgroundColor: const Color(0xFF031A88),
                                   foregroundColor: Colors.white,
-                                  elevation: _isButtonPressed ? 1 : 4,
-                                  shadowColor: AppColors.primary.withOpacity(0.35),
-                                  shape: const StadiumBorder(),
+                                  elevation: 0,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
                                 ),
                                 child: Text(
                                   'Mulai',
                                   style: AppFonts.poppins(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w600,
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w700,
                                     color: Colors.white,
                                   ),
                                 ),
@@ -359,17 +208,110 @@ class _SplashScreenState extends State<SplashScreen>
                             ),
                           ),
                         ),
-                      ),
+
+                        const SizedBox(height: 12),
+
+                        // Tombol 2: "Saya Sudah Memiliki Akun" (Abu-abu Muda #EAEAEA)
+                        GestureDetector(
+                          onTapDown: (_) => setState(() => _isSecondaryPressed = true),
+                          onTapUp: (_) => setState(() => _isSecondaryPressed = false),
+                          onTapCancel: () => setState(() => _isSecondaryPressed = false),
+                          child: AnimatedScale(
+                            scale: _isSecondaryPressed ? 0.98 : 1.0,
+                            duration: const Duration(milliseconds: 120),
+                            child: SizedBox(
+                              width: double.infinity,
+                              height: 52,
+                              child: ElevatedButton(
+                                onPressed: () {
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute(
+                                      builder: (_) => const LoginScreen(),
+                                    ),
+                                  );
+                                },
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFFEAEAEA),
+                                  foregroundColor: const Color(0xFF111111),
+                                  elevation: 0,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                ),
+                                child: Text(
+                                  'Saya Sudah Memiliki Akun',
+                                  style: AppFonts.poppins(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: const Color(0xFF111111),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+
+                        SizedBox(height: compactHeight ? 20 : 32),
+
+                        // Footer Hak Cipta
+                        Text(
+                          '© 2026 TALENTA BKK OS. Seluruh hak cipta dilindungi.',
+                          textAlign: TextAlign.center,
+                          style: AppFonts.inter(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w400,
+                            color: const Color(0xFF6E7582),
+                          ),
+                        ),
+
+                        const SizedBox(height: 8),
+                      ],
                     ),
                   ),
+                ),
+              );
 
-                  const SizedBox(height: 24),
+              final headerLogo = FadeTransition(
+                opacity: _logoFade,
+                child: Center(
+                  child: Image.asset(
+                    'assets/images/talenta_logo_black.png',
+                    height: 40,
+                    fit: BoxFit.contain,
+                    filterQuality: FilterQuality.high,
+                  ),
+                ),
+              );
+
+              if (compactHeight) {
+                return SingleChildScrollView(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        headerLogo,
+                        collageWidget,
+                        bottomContent,
+                      ],
+                    ),
+                  ),
+                );
+              }
+
+              return Column(
+                children: [
+                  headerLogo,
+                  const SizedBox(height: 6),
+                  Expanded(child: collageWidget),
+                  bottomContent,
                 ],
-              ),
-            ),
+              );
+            },
           ),
-        ],
+        ),
       ),
     );
   }
 }
+

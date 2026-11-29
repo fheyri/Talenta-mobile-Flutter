@@ -1,24 +1,28 @@
-import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:provider/provider.dart';
 
+import '../core/app_config.dart';
 import '../core/app_fonts.dart';
 import '../core/app_theme.dart';
 import '../providers/auth_provider.dart';
 import '../services/api_exception.dart';
+import '../widgets/server_config_dialog.dart';
+import 'auth/forgot_password_screen.dart';
 import 'role_selection_screen.dart';
 
-/// Layar 4: Masuk (Gambar 4)
-/// Sesuai instruksi:
-/// - Header 270 dp gradasi #2F5FE6 ke #438EF5 dengan 2 lingkaran putih transparan.
-/// - Panah kembali menuju Layar 2.
-/// - Kolom tinggi 37 dp, padding kiri-kanan 22 dp.
-/// - TANPA ikon mata di kolom sandi.
-/// - Tombol Masuk, Lupa Sandi, dan dua tombol abu (#DEDEDE dengan teks biru #315EE8) tinggi 48 dp bentuk pil penuh.
-/// - Validasi E-mail / Nama: jika bukan format email, tampilkan "Gunakan e-mail untuk masuk (login dengan nama belum tersedia)".
-/// - "Daftar Sekarang" menuju Layar 2.
-/// - Setelah masuk berhasil: Navigator.popUntil route pertama.
+/// Layar 4: Masuk (Sesuai desain terbaru)
+/// - Header ~30% tinggi layar dengan gradasi diagonal dari biru tua (#0A1F8F) di kiri bawah
+///   ke biru cerah (#3B8CEB) di kanan atas.
+/// - Dua lingkaran besar semi-transparan di pojok kanan atas, saling tumpang tindih.
+/// - Panah kembali putih di pojok kiri atas, judul besar "Masuk" & subjudul "Masuk Sekarang".
+/// - Panel putih dengan sudut atas membulat besar yang menimpa bagian bawah header.
+/// - Input "E-mail / Nama" (admin@gmail.com) & "Kata Sandi" (admin123) tanpa ikon mata.
+/// - Tombol utama "Masuk" (#0A2090, teks putih bold).
+/// - Tombol sekunder "Lupa Kata Sandi" (latar putih, border abu-abu muda, teks biru #1F4FE0 bold).
+/// - Pemisah "Atau", tombol "Lanjutkan dengan Google" & "Lanjutkan dengan E-mail" (#DDDDDD, teks biru tua #0A2090 bold).
+/// - Teks bawah "Belum Memiliki Akun? Daftar Sekarang" dan home indicator hitam tipis di bawah.
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
 
@@ -44,13 +48,13 @@ class _LoginScreenState extends State<LoginScreen>
     super.initState();
     _cardAnimController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 700),
+      duration: const Duration(milliseconds: 650),
     );
     _cardFade = Tween<double>(begin: 0.0, end: 1.0).animate(
       CurvedAnimation(parent: _cardAnimController, curve: Curves.easeOut),
     );
     _cardSlide = Tween<Offset>(
-      begin: const Offset(0, 0.06),
+      begin: const Offset(0, 0.04),
       end: Offset.zero,
     ).animate(
       CurvedAnimation(parent: _cardAnimController, curve: Curves.easeOutQuart),
@@ -79,14 +83,6 @@ class _LoginScreenState extends State<LoginScreen>
     if (!_formKey.currentState!.validate()) return;
 
     final input = _loginController.text.trim();
-    // Validasi sesuai instruksi: backend baru menerima email
-    final isEmail = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(input);
-    if (!isEmail) {
-      setState(() {
-        _error = 'Gunakan e-mail untuk masuk (login dengan nama belum tersedia)';
-      });
-      return;
-    }
 
     setState(() {
       _loading = true;
@@ -100,7 +96,6 @@ class _LoginScreenState extends State<LoginScreen>
           );
 
       if (mounted) {
-        // Setelah masuk berhasil, kosongkan tumpukan navigasi supaya AuthGate menampilkan halaman utama
         Navigator.of(context).popUntil((route) => route.isFirst);
       }
     } on ApiException catch (e) {
@@ -114,290 +109,380 @@ class _LoginScreenState extends State<LoginScreen>
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.white,
-      body: SingleChildScrollView(
-        child: Column(
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light.copyWith(
+        statusBarColor: Colors.transparent,
+        systemNavigationBarColor: Colors.white,
+        systemNavigationBarIconBrightness: Brightness.dark,
+      ),
+      child: Scaffold(
+        backgroundColor: Colors.white,
+        body: Column(
           children: [
-            // Header 270 dp dengan gradasi #2F5FE6 ke #438EF5 dan 2 lingkaran transparan
-            _Header(
-              title: 'Masuk',
-              subtitle: 'Masuk Sekarang',
-              onBack: () {
-                if (Navigator.of(context).canPop()) {
-                  Navigator.of(context).pop();
-                } else {
-                  Navigator.of(context).pushReplacement(
-                    MaterialPageRoute(builder: (_) => const RoleSelectionScreen()),
-                  );
-                }
-              },
-            ),
+            Expanded(
+              child: SingleChildScrollView(
+                child: Column(
+                  children: [
+                    // Header Gradasi Diagonal (#0A1F8F -> #3B8CEB) dengan 2 Lingkaran Semi-Transparan
+                    _Header(
+                      title: 'Masuk',
+                      subtitle: 'Masuk Sekarang',
+                      onBack: () {
+                        if (Navigator.of(context).canPop()) {
+                          Navigator.of(context).pop();
+                        } else {
+                          Navigator.of(context).pushReplacement(
+                            MaterialPageRoute(
+                              builder: (_) => const RoleSelectionScreen(),
+                            ),
+                          );
+                        }
+                      },
+                    ),
 
-            // Kartu putih dengan sudut atas melengkung 28 dp
-            SlideTransition(
-              position: _cardSlide,
-              child: FadeTransition(
-                opacity: _cardFade,
-                child: Transform.translate(
-                  offset: const Offset(0, -28),
-              child: Container(
-                width: double.infinity,
-                decoration: const BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-                ),
-                padding: const EdgeInsets.fromLTRB(22, 28, 22, 24), // Padding 22 dp
-                child: Form(
-                  key: _formKey,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      // Field 1: E-mail / Nama (tinggi 37 dp)
-                      _LoginField(
-                        label: 'E-mail / Nama',
-                        controller: _loginController,
-                        hint: 'admin@gmail.com',
-                        enabled: !_loading,
-                        keyboardType: TextInputType.emailAddress,
-                        textInputAction: TextInputAction.next,
-                        validator: (v) {
-                          if ((v ?? '').trim().isEmpty) {
-                            return 'E-mail / Nama wajib diisi';
-                          }
-                          return null;
-                        },
-                      ),
-
-                      const SizedBox(height: 14),
-
-                      // Field 2: Kata Sandi (tinggi 37 dp, TANPA ikon mata)
-                      _LoginField(
-                        label: 'Kata Sandi',
-                        controller: _passwordController,
-                        hint: 'admin123',
-                        enabled: !_loading,
-                        obscureText: true,
-                        textInputAction: TextInputAction.done,
-                        validator: (v) {
-                          if ((v ?? '').isEmpty) {
-                            return 'Kata Sandi wajib diisi';
-                          }
-                          return null;
-                        },
-                        onFieldSubmitted: (_) => _submit(),
-                      ),
-
-                      if (_error != null) ...[
-                        const SizedBox(height: 12),
-                        Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFFDECEC),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: const Color(0xFFF3B9B9)),
-                          ),
-                          child: Text(
-                            _error!,
-                            style: AppFonts.inter(fontSize: 12, color: AppColors.error),
-                          ),
-                        ),
-                      ],
-
-                      const SizedBox(height: 20),
-
-                      // Tombol "Masuk" (tinggi 48 dp, bentuk pil penuh, warna #315EE8)
-                      SizedBox(
-                        height: 48,
-                        child: ElevatedButton(
-                          onPressed: _loading ? null : _submit,
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.primary,
-                            foregroundColor: Colors.white,
-                            elevation: 0,
-                            shape: const StadiumBorder(),
-                          ),
-                          child: _loading
-                              ? const SizedBox(
-                                  width: 20,
-                                  height: 20,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2.2,
-                                    color: Colors.white,
+                    // Kartu Form Putih dengan Sudut Atas Membulat Besar
+                    SlideTransition(
+                      position: _cardSlide,
+                      child: FadeTransition(
+                        opacity: _cardFade,
+                        child: Transform.translate(
+                          offset: const Offset(0, -28),
+                          child: Container(
+                            width: double.infinity,
+                            decoration: const BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.vertical(
+                                top: Radius.circular(28),
+                              ),
+                            ),
+                            padding: const EdgeInsets.fromLTRB(24, 32, 24, 16),
+                            child: Form(
+                              key: _formKey,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  // Field 1: E-mail / Nama
+                                  _LoginField(
+                                    label: 'E-mail / Nama',
+                                    controller: _loginController,
+                                    hint: 'admin@gmail.com',
+                                    enabled: !_loading,
+                                    keyboardType: TextInputType.emailAddress,
+                                    textInputAction: TextInputAction.next,
+                                    validator: (v) {
+                                      if ((v ?? '').trim().isEmpty) {
+                                        return 'E-mail / Nama wajib diisi';
+                                      }
+                                      return null;
+                                    },
                                   ),
-                                )
-                              : Text(
-                                  'Masuk',
-                                  style: AppFonts.poppins(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w600,
-                                    color: Colors.white,
+
+                                  const SizedBox(height: 18),
+
+                                  // Field 2: Kata Sandi (Tanpa ikon mata)
+                                  _LoginField(
+                                    label: 'Kata Sandi',
+                                    controller: _passwordController,
+                                    hint: 'admin123',
+                                    enabled: !_loading,
+                                    obscureText: true,
+                                    textInputAction: TextInputAction.done,
+                                    validator: (v) {
+                                      if ((v ?? '').isEmpty) {
+                                        return 'Kata Sandi wajib diisi';
+                                      }
+                                      return null;
+                                    },
+                                    onFieldSubmitted: (_) => _submit(),
                                   ),
-                                ),
-                        ),
-                      ),
 
-                      const SizedBox(height: 10),
+                                  if (_error != null) ...[
+                                    const SizedBox(height: 14),
+                                    Container(
+                                      padding: const EdgeInsets.all(10),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFFDECEC),
+                                        borderRadius: BorderRadius.circular(10),
+                                        border: Border.all(
+                                          color: const Color(0xFFF3B9B9),
+                                        ),
+                                      ),
+                                      child: Text(
+                                        _error!,
+                                        style: AppFonts.inter(
+                                          fontSize: 12,
+                                          color: AppColors.error,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
 
-                      // Tombol "Lupa Sandi" (tinggi 48 dp, bentuk pil penuh, outlined)
-                      SizedBox(
-                        height: 48,
-                        child: OutlinedButton(
-                          onPressed: _loading ? null : () => _showComingSoon('Lupa Sandi'),
-                          style: OutlinedButton.styleFrom(
-                            side: const BorderSide(color: AppColors.border),
-                            shape: const StadiumBorder(),
-                          ),
-                          child: Text(
-                            'Lupa Sandi',
-                            style: AppFonts.poppins(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.primary,
+                                  const SizedBox(height: 24),
+
+                                  // Tombol Utama: "Masuk" (#0A2090, teks putih bold, bentuk pill/rounded)
+                                  SizedBox(
+                                    height: 50,
+                                    child: ElevatedButton(
+                                      onPressed: _loading ? null : _submit,
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: AppColors.royalNavy,
+                                        foregroundColor: Colors.white,
+                                        elevation: 0,
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(14),
+                                        ),
+                                      ),
+                                      child: _loading
+                                          ? const SizedBox(
+                                              width: 20,
+                                              height: 20,
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2.2,
+                                                color: Colors.white,
+                                              ),
+                                            )
+                                          : Text(
+                                              'Masuk',
+                                              style: AppFonts.poppins(
+                                                fontSize: 15,
+                                                fontWeight: FontWeight.w700,
+                                                color: Colors.white,
+                                              ),
+                                            ),
+                                    ),
+                                  ),
+
+                                  const SizedBox(height: 12),
+
+                                  // Tombol Sekunder: "Lupa Kata Sandi" (Latar putih, border abu-abu muda, teks biru #1F4FE0 bold)
+                                  SizedBox(
+                                    height: 50,
+                                    child: OutlinedButton(
+                                      onPressed: _loading
+                                          ? null
+                                          : () {
+                                              Navigator.of(context).push(
+                                                MaterialPageRoute(
+                                                  builder: (_) =>
+                                                      const ForgotPasswordScreen(),
+                                                ),
+                                              );
+                                            },
+                                      style: OutlinedButton.styleFrom(
+                                        backgroundColor: Colors.white,
+                                        side: const BorderSide(
+                                          color: Color(0xFFDCDCDC),
+                                          width: 1,
+                                        ),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(16),
+                                        ),
+                                      ),
+                                      child: Text(
+                                        'Lupa Kata Sandi',
+                                        style: AppFonts.poppins(
+                                          fontSize: 14.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: const Color(0xFF1F4FE0),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+
+                                  const SizedBox(height: 22),
+
+                                  // Pemisah "Atau"
+                                  Center(
+                                    child: Text(
+                                      'Atau',
+                                      style: AppFonts.inter(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: const Color(0xFF555B66),
+                                      ),
+                                    ),
+                                  ),
+
+                                  const SizedBox(height: 22),
+
+                                  // Tombol "Lanjutkan dengan Google" (#DDDDDD, logo Google berwarna, teks biru tua #0A2090 bold)
+                                  SizedBox(
+                                    height: 50,
+                                    child: ElevatedButton(
+                                      onPressed: _loading
+                                          ? null
+                                          : () => _showComingSoon(
+                                                'Lanjutkan dengan Google',
+                                              ),
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: const Color(0xFFDDDDDD),
+                                        foregroundColor: const Color(0xFF0A2090),
+                                        elevation: 0,
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(16),
+                                        ),
+                                      ),
+                                      child: Row(
+                                        mainAxisAlignment: MainAxisAlignment.center,
+                                        children: [
+                                          SvgPicture.asset(
+                                            'assets/icons/google.svg',
+                                            width: 20,
+                                            height: 20,
+                                            placeholderBuilder: (_) => const Icon(
+                                              Icons.g_mobiledata,
+                                              color: Color(0xFF0A2090),
+                                              size: 24,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 10),
+                                          Flexible(
+                                            child: Text(
+                                              'Lanjutkan dengan Google',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: AppFonts.poppins(
+                                                fontSize: 13.5,
+                                                fontWeight: FontWeight.w700,
+                                                color: const Color(0xFF0A2090),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+
+                                  const SizedBox(height: 14),
+
+                                  // Tombol "Lanjutkan dengan E-mail" (#DDDDDD, ikon amplop outline biru tua, teks #0A2090 bold)
+                                  SizedBox(
+                                    height: 50,
+                                    child: ElevatedButton(
+                                      onPressed: _loading
+                                          ? null
+                                          : () => _showComingSoon(
+                                                'Lanjutkan dengan E-mail',
+                                              ),
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: const Color(0xFFDDDDDD),
+                                        foregroundColor: const Color(0xFF0A2090),
+                                        elevation: 0,
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(16),
+                                        ),
+                                      ),
+                                      child: Row(
+                                        mainAxisAlignment: MainAxisAlignment.center,
+                                        children: [
+                                          const Icon(
+                                            Icons.mail_outline_rounded,
+                                            color: Color(0xFF0A2090),
+                                            size: 21,
+                                          ),
+                                          const SizedBox(width: 10),
+                                          Flexible(
+                                            child: Text(
+                                              'Lanjutkan dengan E-mail',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: AppFonts.poppins(
+                                                fontSize: 13.5,
+                                                fontWeight: FontWeight.w700,
+                                                color: const Color(0xFF0A2090),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+
+                                  const SizedBox(height: 24),
+
+                                  // "Belum Memiliki Akun? Daftar Sekarang"
+                                  Wrap(
+                                    alignment: WrapAlignment.center,
+                                    children: [
+                                      Text(
+                                        'Belum Memiliki Akun? ',
+                                        style: AppFonts.inter(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w500,
+                                          color: const Color(0xFF555B66),
+                                        ),
+                                      ),
+                                      GestureDetector(
+                                        onTap: () {
+                                          Navigator.of(context).pushReplacement(
+                                            MaterialPageRoute(
+                                              builder: (_) =>
+                                                  const RoleSelectionScreen(),
+                                            ),
+                                          );
+                                        },
+                                        child: Text(
+                                          'Daftar Sekarang',
+                                          style: AppFonts.inter(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: const Color(0xFF0A2090),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 14),
+                                  Center(
+                                    child: TextButton.icon(
+                                      onPressed: _loading
+                                          ? null
+                                          : () async {
+                                              final updated =
+                                                  await showServerConfigDialog(
+                                                context,
+                                              );
+                                              if (updated && mounted) {
+                                                setState(() => _error = null);
+                                              }
+                                            },
+                                      icon: const Icon(
+                                        Icons.dns_outlined,
+                                        size: 15,
+                                        color: Color(0xFF64748B),
+                                      ),
+                                      label: Text(
+                                        'Server: ${Uri.tryParse(AppConfig.baseUrl)?.host ?? AppConfig.baseUrl} • Ubah IP',
+                                        style: AppFonts.inter(
+                                          fontSize: 11.5,
+                                          color: const Color(0xFF64748B),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  SizedBox(
+                                    height: MediaQuery.paddingOf(context).bottom + 12,
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
                       ),
-
-                      const SizedBox(height: 16),
-
-                      // Teks "Atau"
-                      Center(
-                        child: Text(
-                          'Atau',
-                          style: AppFonts.inter(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
-                            color: AppColors.navy,
-                          ),
-                        ),
-                      ),
-
-                      const SizedBox(height: 16),
-
-                      // Tombol "Lanjutkan dengan Google" (tinggi 48 dp, bentuk pil, #DEDEDE dengan teks biru)
-                      SizedBox(
-                        height: 48,
-                        child: ElevatedButton(
-                          onPressed: _loading ? null : () => _showComingSoon('Lanjutkan dengan Google'),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.greyButton,
-                            foregroundColor: AppColors.greyButtonText,
-                            elevation: 0,
-                            shape: const StadiumBorder(),
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              SvgPicture.asset(
-                                'assets/icons/google.svg',
-                                width: 18,
-                                height: 18,
-                                placeholderBuilder: (_) => const Icon(
-                                  Icons.g_mobiledata,
-                                  color: AppColors.primary,
-                                  size: 24,
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Text(
-                                'Lanjutkan dengan Google',
-                                style: AppFonts.poppins(
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.greyButtonText,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-
-                      const SizedBox(height: 10),
-
-                      // Tombol "Lanjutkan dengan E-mail" (tinggi 48 dp, bentuk pil, #DEDEDE dengan teks biru)
-                      SizedBox(
-                        height: 48,
-                        child: ElevatedButton(
-                          onPressed: _loading ? null : () => _showComingSoon('Lanjutkan dengan E-mail'),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.greyButton,
-                            foregroundColor: AppColors.greyButtonText,
-                            elevation: 0,
-                            shape: const StadiumBorder(),
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              const Icon(
-                                Icons.mail_outline,
-                                color: AppColors.primary,
-                                size: 20,
-                              ),
-                              const SizedBox(width: 10),
-                              Text(
-                                'Lanjutkan dengan E-mail',
-                                style: AppFonts.poppins(
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.greyButtonText,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-
-                      const SizedBox(height: 22),
-
-                      // "Belum Memiliki Akun? Daftar Sekarang" (menuju Layar 2)
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            'Belum Memiliki Akun? ',
-                            style: AppFonts.inter(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w500,
-                              color: AppColors.navy,
-                            ),
-                          ),
-                          GestureDetector(
-                            onTap: () {
-                              Navigator.of(context).pushReplacement(
-                                MaterialPageRoute(
-                                  builder: (_) => const RoleSelectionScreen(),
-                                ),
-                              );
-                            },
-                            child: Text(
-                              'Daftar Sekarang',
-                              style: AppFonts.inter(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.primary,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-
-                      const SizedBox(height: 16),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ),
-          ),
-        ),
-      ],
+
+          ],
         ),
       ),
     );
   }
 }
 
-class _Header extends StatefulWidget {
+class _Header extends StatelessWidget {
   const _Header({
     required this.title,
     required this.subtitle,
@@ -409,94 +494,75 @@ class _Header extends StatefulWidget {
   final VoidCallback onBack;
 
   @override
-  State<_Header> createState() => _HeaderState();
-}
-
-class _HeaderState extends State<_Header>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _bubbleController;
-
-  @override
-  void initState() {
-    super.initState();
-    _bubbleController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 3500),
-    )..repeat(reverse: true);
-  }
-
-  @override
-  void dispose() {
-    _bubbleController.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
+    final screenH = MediaQuery.sizeOf(context).height;
+    final topPad = MediaQuery.paddingOf(context).top;
+    final headerH = (screenH * 0.25).clamp(185.0, 240.0) + topPad;
+
     return Container(
       width: double.infinity,
-      height: 270,
+      height: headerH,
       decoration: const BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.bottomLeft,
           end: Alignment.topRight,
           colors: [
-            AppColors.primaryGradientStart,
-            AppColors.primaryGradientEnd,
+            AppColors.authGradientStart,
+            AppColors.authGradientMid,
+            AppColors.authGradientEnd,
           ],
+          stops: [0.0, 0.55, 1.0],
         ),
       ),
       child: Stack(
+        clipBehavior: Clip.hardEdge,
         children: [
-          // 2 Lingkaran putih transparan di kanan atas dengan animasi ambient float
-          AnimatedBuilder(
-            animation: _bubbleController,
-            builder: (context, child) {
-              final drift1 = math.sin(_bubbleController.value * math.pi) * 6;
-              final drift2 = math.cos(_bubbleController.value * math.pi) * 5;
-              return Stack(
-                children: [
-                  Positioned(
-                    right: -40 + drift1,
-                    top: -40 + drift2,
-                    child: Container(
-                      width: 180,
-                      height: 180,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: Colors.white.withOpacity(0.18),
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    right: 50 - drift2,
-                    top: 60 + drift1,
-                    child: Container(
-                      width: 90,
-                      height: 90,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: Colors.white.withOpacity(0.14),
-                      ),
-                    ),
-                  ),
-                ],
-              );
-            },
+          // Lingkaran besar semi-transparan atas
+          Positioned(
+            top: 0,
+            right: 26,
+            child: Opacity(
+              opacity: 0.35,
+              child: Image.asset(
+                'assets/images/header_circle_top.png',
+                width: 122,
+                fit: BoxFit.contain,
+                errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+              ),
+            ),
           ),
 
-          // Panah kembali dan Judul
+          // Lingkaran besar semi-transparan kanan
+          Positioned(
+            top: 0,
+            right: 0,
+            child: Opacity(
+              opacity: 0.38,
+              child: Image.asset(
+                'assets/images/header_circle_right.png',
+                width: 98,
+                fit: BoxFit.contain,
+                errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+              ),
+            ),
+          ),
+
+          // Tombol kembali dan Judul "Masuk" / "Masuk Sekarang"
           SafeArea(
             bottom: false,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 20, 48),
+              padding: const EdgeInsets.fromLTRB(16, 12, 20, 56),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   IconButton(
-                    icon: const Icon(Icons.arrow_back, color: Colors.white, size: 24),
-                    onPressed: widget.onBack,
+                    icon: const Icon(
+                      Icons.arrow_back,
+                      color: Colors.white,
+                      size: 24,
+                    ),
+                    onPressed: onBack,
                   ),
                   Padding(
                     padding: const EdgeInsets.only(left: 12),
@@ -504,21 +570,22 @@ class _HeaderState extends State<_Header>
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          widget.title,
-                          style: AppFonts.inter(
-                            fontSize: 32,
+                          title,
+                          style: AppFonts.poppins(
+                            fontSize: 34,
                             fontWeight: FontWeight.w700,
                             color: Colors.white,
+                            height: 1.15,
                             letterSpacing: -0.3,
                           ),
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          widget.subtitle,
+                          subtitle,
                           style: AppFonts.inter(
-                            fontSize: 13.5,
+                            fontSize: 14,
                             fontWeight: FontWeight.w400,
-                            color: Colors.white,
+                            color: Colors.white.withOpacity(0.95),
                           ),
                         ),
                       ],
@@ -565,42 +632,63 @@ class _LoginField extends StatelessWidget {
         Text(
           label,
           style: AppFonts.inter(
-            fontSize: 12.5,
+            fontSize: 13,
             fontWeight: FontWeight.w600,
-            color: AppColors.navy,
+            color: const Color(0xFF555B66),
           ),
         ),
-        const SizedBox(height: 6),
-        SizedBox(
-          height: 37, // Tinggi kolom ~37 dp sesuai instruksi
-          child: TextFormField(
-            controller: controller,
-            enabled: enabled,
-            obscureText: obscureText,
-            keyboardType: keyboardType,
-            textInputAction: textInputAction,
-            validator: validator,
-            onFieldSubmitted: onFieldSubmitted,
-            style: AppFonts.inter(fontSize: 13, color: AppColors.navy),
-            decoration: InputDecoration(
-              hintText: hint,
-              hintStyle: AppFonts.inter(fontSize: 13, color: AppColors.hint),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: const BorderSide(color: AppColors.border),
+        const SizedBox(height: 8),
+        TextFormField(
+          controller: controller,
+          enabled: enabled,
+          obscureText: obscureText,
+          keyboardType: keyboardType,
+          textInputAction: textInputAction,
+          validator: validator,
+          onFieldSubmitted: onFieldSubmitted,
+          style: AppFonts.inter(
+            fontSize: 13.5,
+            fontWeight: FontWeight.w500,
+            color: const Color(0xFF1E293B),
+          ),
+          decoration: InputDecoration(
+            hintText: hint,
+            hintStyle: AppFonts.inter(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w400,
+              color: const Color(0xFF94A3B8),
+            ),
+            isDense: true,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 13.5,
+            ),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: const BorderSide(
+                color: Color(0xFFBDBDBD),
+                width: 1,
               ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: const BorderSide(color: AppColors.border),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: const BorderSide(
+                color: Color(0xFFBDBDBD),
+                width: 1,
               ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: const BorderSide(
+                color: Color(0xFF0A2090),
+                width: 1.5,
               ),
-              errorBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: const BorderSide(color: AppColors.error),
+            ),
+            errorBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: const BorderSide(
+                color: AppColors.error,
+                width: 1,
               ),
             ),
           ),
@@ -609,3 +697,4 @@ class _LoginField extends StatelessWidget {
     );
   }
 }
+

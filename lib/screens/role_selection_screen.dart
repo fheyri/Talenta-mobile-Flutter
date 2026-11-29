@@ -119,6 +119,10 @@ class _RoleSelectionScreenState extends State<RoleSelectionScreen>
 
   @override
   Widget build(BuildContext context) {
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final horizontalPad = screenWidth < 360 ? 16.0 : 20.0;
+    final cardGap = screenWidth < 360 ? 12.0 : 16.0;
+
     return Scaffold(
       backgroundColor: Colors.white,
       body: Stack(
@@ -169,7 +173,7 @@ class _RoleSelectionScreenState extends State<RoleSelectionScreen>
                 Expanded(
                   child: SingleChildScrollView(
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      padding: EdgeInsets.symmetric(horizontal: horizontalPad),
                       child: Column(
                         children: [
                           const SizedBox(height: 6),
@@ -181,29 +185,26 @@ class _RoleSelectionScreenState extends State<RoleSelectionScreen>
                               opacity: _headerFade,
                               child: Column(
                                 children: [
-                                  // Logo T (lebar ~133 dp) di atas
+                                  // Logo T proporsional
                                   Center(
                                     child: Image.asset(
                                       'assets/images/logo.png',
-                                      width: 133,
+                                      width: (screenWidth * 0.34).clamp(108.0, 140.0),
                                       fit: BoxFit.contain,
                                     ),
                                   ),
 
-                                  const SizedBox(height: 26),
+                                  const SizedBox(height: 22),
 
                                   // Judul: "Selamat Datang di TALENTA"
-                                  ConstrainedBox(
-                                    constraints: const BoxConstraints(maxWidth: 327),
-                                    child: Text(
-                                      'Selamat Datang di TALENTA',
-                                      textAlign: TextAlign.center,
-                                      style: AppFonts.inter(
-                                        fontSize: 22,
-                                        fontWeight: FontWeight.w800,
-                                        color: AppColors.navy,
-                                        letterSpacing: -0.2,
-                                      ),
+                                  Text(
+                                    'Selamat Datang di TALENTA',
+                                    textAlign: TextAlign.center,
+                                    style: AppFonts.inter(
+                                      fontSize: screenWidth < 360 ? 20 : 22,
+                                      fontWeight: FontWeight.w800,
+                                      color: AppColors.navy,
+                                      letterSpacing: -0.2,
                                     ),
                                   ),
 
@@ -224,41 +225,52 @@ class _RoleSelectionScreenState extends State<RoleSelectionScreen>
                             ),
                           ),
 
-                          const SizedBox(height: 36),
+                          const SizedBox(height: 32),
 
-                          // Dua kartu pilihan (Siswa & Alumni) dengan animasi staggered
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              SlideTransition(
-                                position: _card1Slide,
-                                child: FadeTransition(
-                                  opacity: _card1Fade,
-                                  child: _RoleSelectionCard(
-                                    title: 'Siswa',
-                                    isSelected: _selectedRole == 'siswa',
-                                    isAlumni: false,
-                                    onSelect: () => setState(() => _selectedRole = 'siswa'),
+                          // Dua kartu pilihan (Siswa & Alumni) adaptif sesuai lebar layar HP pengguna
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 420),
+                            child: IntrinsicHeight(
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Expanded(
+                                    child: SlideTransition(
+                                      position: _card1Slide,
+                                      child: FadeTransition(
+                                        opacity: _card1Fade,
+                                        child: _RoleSelectionCard(
+                                          title: 'Siswa',
+                                          description: 'Mulai langkah awal\nkarier impianmu',
+                                          isSelected: _selectedRole == 'siswa',
+                                          isAlumni: false,
+                                          onSelect: () => setState(() => _selectedRole = 'siswa'),
+                                        ),
+                                      ),
+                                    ),
                                   ),
-                                ),
-                              ),
-                              const SizedBox(width: 16),
-                              SlideTransition(
-                                position: _card2Slide,
-                                child: FadeTransition(
-                                  opacity: _card2Fade,
-                                  child: _RoleSelectionCard(
-                                    title: 'Alumni',
-                                    isSelected: _selectedRole == 'alumni',
-                                    isAlumni: true,
-                                    onSelect: () => setState(() => _selectedRole = 'alumni'),
+                                  SizedBox(width: cardGap),
+                                  Expanded(
+                                    child: SlideTransition(
+                                      position: _card2Slide,
+                                      child: FadeTransition(
+                                        opacity: _card2Fade,
+                                        child: _RoleSelectionCard(
+                                          title: 'Alumni',
+                                          description: 'Wujudkan karier\nprofesional terbaik',
+                                          isSelected: _selectedRole == 'alumni',
+                                          isAlumni: true,
+                                          onSelect: () => setState(() => _selectedRole = 'alumni'),
+                                        ),
+                                      ),
+                                    ),
                                   ),
-                                ),
+                                ],
                               ),
-                            ],
+                            ),
                           ),
 
-                          const SizedBox(height: 48),
+                          const SizedBox(height: 40),
 
                           // Tombol Mulai & Navigasi bawah dengan transisi halus & micro-interaction
                           SlideTransition(
@@ -268,7 +280,9 @@ class _RoleSelectionScreenState extends State<RoleSelectionScreen>
                               child: Column(
                                 children: [
                                   Padding(
-                                    padding: const EdgeInsets.symmetric(horizontal: 22),
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: screenWidth < 360 ? 12 : 22,
+                                    ),
                                     child: GestureDetector(
                                       onTapDown: (_) => setState(() => _isButtonPressed = true),
                                       onTapUp: (_) => setState(() => _isButtonPressed = false),
@@ -279,7 +293,7 @@ class _RoleSelectionScreenState extends State<RoleSelectionScreen>
                                         curve: Curves.easeInOut,
                                         child: SizedBox(
                                           width: double.infinity,
-                                          height: 44,
+                                          height: 46,
                                           child: ElevatedButton(
                                             onPressed: () {
                                               Navigator.of(context).push(
@@ -312,8 +326,8 @@ class _RoleSelectionScreenState extends State<RoleSelectionScreen>
                                   const SizedBox(height: 20),
 
                                   // "Sudah Memiliki Akun? Masuk Sekarang"
-                                  Row(
-                                    mainAxisAlignment: MainAxisAlignment.center,
+                                  Wrap(
+                                    alignment: WrapAlignment.center,
                                     children: [
                                       Text(
                                         'Sudah Memiliki Akun? ',
@@ -365,12 +379,14 @@ class _RoleSelectionScreenState extends State<RoleSelectionScreen>
 class _RoleSelectionCard extends StatelessWidget {
   const _RoleSelectionCard({
     required this.title,
+    required this.description,
     required this.isSelected,
     required this.isAlumni,
     required this.onSelect,
   });
 
   final String title;
+  final String description;
   final bool isSelected;
   final bool isAlumni;
   final VoidCallback onSelect;
@@ -395,9 +411,8 @@ class _RoleSelectionCard extends StatelessWidget {
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 260),
           curve: Curves.easeOutCubic,
-          width: 152,
-          height: 226,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 20),
+          constraints: const BoxConstraints(minHeight: 196),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 18),
           decoration: BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.circular(24),
@@ -483,7 +498,7 @@ class _RoleSelectionCard extends StatelessWidget {
                   color: descColor,
                   height: 1.35,
                 ),
-                child: const Text('Lorem Ipsum dolor sit\namet'),
+                child: Text(description),
               ),
             ],
           ),

@@ -1,8 +1,10 @@
 import 'package:flutter/foundation.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 
 import '../models/app_user.dart';
 import '../services/api_exception.dart';
 import '../services/auth_service.dart';
+import '../services/notification_service.dart';
 import '../services/token_storage.dart';
 
 enum AuthStatus { unknown, authenticated, unauthenticated, offline }
@@ -17,31 +19,67 @@ class AuthProvider extends ChangeNotifier {
   AppUser? user;
   String? _token;
 
+  String? get token => _token;
+  AuthService get service => _service;
+  TokenStorage get storage => _storage;
+
   /// Dipanggil saat aplikasi dibuka: kalau ada token tersimpan, cek ke server.
+  Future<AppUser> _mergeLocalState(AppUser base) async {
+    final localBalance = await _storage.readTokenBalance(base.id);
+    final skipped = await _storage.readProfileSetupSkipped(base.id);
+    return base.copyWith(
+      tokenBalance: (localBalance != null && localBalance > base.tokenBalance)
+          ? localBalance
+          : base.tokenBalance,
+      isProfileComplete: base.isProfileComplete || skipped,
+    );
+  }
+
+  /// Dipanggil saat aplikasi dibuka: cek token + cache user di penyimpanan perangkat.
   Future<void> bootstrap() async {
     status = AuthStatus.unknown;
     notifyListeners();
 
     _token = await _storage.read();
+    final cachedUser = await _storage.readUser();
+
     if (_token == null) {
+      user = null;
       status = AuthStatus.unauthenticated;
       notifyListeners();
       return;
     }
 
+    if (cachedUser != null) {
+      user = await _mergeLocalState(cachedUser);
+    }
+
     try {
-      user = await _service.me(_token!);
+      final fresh = await _service.me(_token!);
+      user = await _mergeLocalState(fresh);
+      await _storage.writeUser(user!);
       status = AuthStatus.authenticated;
     } on ApiException catch (e) {
       if (e.statusCode == 401 || e.statusCode == 403) {
         // token tidak berlaku lagi / akun dinonaktifkan
         await _clearSession();
       } else {
-        // server mati atau tidak ada internet: token dipertahankan
+        // server mati atau IP berubah: pertahankan token & cache user
         status = AuthStatus.offline;
       }
+    } catch (_) {
+      // error tak terduga: jangan hapus token, jangan paksa login ulang
+      status = AuthStatus.offline;
     }
     notifyListeners();
+  }
+
+  /// Jika server offline tetapi akun sudah tersimpan di HP, tetap izinkan masuk.
+  void continueOfflineSession() {
+    if (_token != null && user != null) {
+      status = AuthStatus.authenticated;
+      notifyListeners();
+    }
   }
 
   /// Error (ApiException) dilempar ke pemanggil supaya bisa tampil di form.
@@ -49,9 +87,18 @@ class AuthProvider extends ChangeNotifier {
     final result = await _service.login(email: email, password: password);
     await _storage.write(result.token);
     _token = result.token;
-    user = result.user;
+    user = await _mergeLocalState(result.user);
+    await _storage.writeUser(user!);
     status = AuthStatus.authenticated;
     notifyListeners();
+
+    try {
+      FirebaseMessaging.instance.getToken().then((fcmToken) {
+        if (fcmToken != null && fcmToken.isNotEmpty) {
+          NotificationService.syncDeviceToken(fcmToken, userToken: result.token);
+        }
+      }).catchError((_) {});
+    } catch (_) {}
   }
 
   Future<void> register({
@@ -68,16 +115,70 @@ class AuthProvider extends ChangeNotifier {
     );
     await _storage.write(result.token);
     _token = result.token;
-    user = result.user;
+    user = await _mergeLocalState(result.user);
+    await _storage.writeUser(user!);
     status = AuthStatus.authenticated;
     notifyListeners();
+
+    try {
+      FirebaseMessaging.instance.getToken().then((fcmToken) {
+        if (fcmToken != null && fcmToken.isNotEmpty) {
+          NotificationService.syncDeviceToken(fcmToken, userToken: result.token);
+        }
+      }).catchError((_) {});
+    } catch (_) {}
   }
 
   Future<void> completeProfile(Map<String, dynamic> data) async {
     final token = _token;
-    if (token == null) return;
+    if (token == null) {
+      throw const ApiException('Sesi login tidak ditemukan. Silakan masuk lagi.', 401);
+    }
     final updated = await _service.completeProfile(token: token, data: data);
-    user = updated;
+    user = await _mergeLocalState(updated);
+    await _storage.writeUser(user!);
+    notifyListeners();
+  }
+
+  Future<void> updateUserProfileLocally(Map<String, dynamic> data) async {
+    final current = user;
+    if (current == null) return;
+    user = current.copyWith(
+      name: (data['name'] as String?)?.trim().isNotEmpty == true
+          ? (data['name'] as String).trim()
+          : current.name,
+      sekolah: data['sekolah']?.toString(),
+      jurusan: data['jurusan']?.toString(),
+      kelas: data['kelas']?.toString(),
+      nis: data['nis']?.toString(),
+      bio: data['bio']?.toString(),
+      noHp: data['no_hp']?.toString(),
+      email: (data['email'] as String?)?.trim().isNotEmpty == true
+          ? (data['email'] as String).trim()
+          : current.email,
+      alamat: data['alamat']?.toString(),
+      isProfileComplete: true,
+    );
+    await _storage.writeUser(user!);
+    notifyListeners();
+  }
+
+  Future<void> markProfileSetupSkipped() async {
+    final current = user;
+    if (current == null) return;
+    await _storage.writeProfileSetupSkipped(current.id, true);
+    user = current.copyWith(isProfileComplete: true);
+    await _storage.writeUser(user!);
+    notifyListeners();
+  }
+
+  Future<void> updateTokenBalance(int newBalance) async {
+    final current = user;
+    if (current == null) return;
+    final safeBalance = newBalance < 0 ? 0 : newBalance;
+    await _storage.writeTokenBalance(current.id, safeBalance);
+    user = current.copyWith(tokenBalance: safeBalance);
+    await _storage.writeUser(user!);
     notifyListeners();
   }
 
@@ -90,6 +191,7 @@ class AuthProvider extends ChangeNotifier {
         // tetap keluar di perangkat walau server tidak terjangkau
       }
     }
+    NotificationService.unsubscribeFromJobTopic();
     await _clearSession();
     notifyListeners();
   }

@@ -8,6 +8,8 @@ class AppFonts {
     Color? color,
     double? height,
     double? letterSpacing,
+    FontStyle? fontStyle,
+    TextDecoration? decoration,
   }) {
     return GoogleFonts.inter(
       fontSize: fontSize,
@@ -15,6 +17,8 @@ class AppFonts {
       color: color,
       height: height,
       letterSpacing: letterSpacing,
+      fontStyle: fontStyle,
+      decoration: decoration,
     );
   }
 
@@ -24,6 +28,7 @@ class AppFonts {
     Color? color,
     double? height,
     double? letterSpacing,
+    FontStyle? fontStyle,
   }) {
     return GoogleFonts.poppins(
       fontSize: fontSize,
@@ -31,6 +36,7 @@ class AppFonts {
       color: color,
       height: height,
       letterSpacing: letterSpacing,
+      fontStyle: fontStyle,
     );
   }
 }

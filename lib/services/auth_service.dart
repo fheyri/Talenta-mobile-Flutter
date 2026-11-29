@@ -5,6 +5,8 @@ import 'package:http/http.dart' as http;
 
 import '../core/app_config.dart';
 import '../models/app_user.dart';
+import '../models/company_model.dart';
+import '../models/lowongan_model.dart';
 import 'api_exception.dart';
 
 class LoginResult {
@@ -119,6 +121,159 @@ class AuthService {
     await _send(
       () => http.post(_uri('/auth/logout'), headers: _headers(token: token)),
     );
+  }
+
+  Future<String> forgotPassword(String email) async {
+    final res = await _send(
+      () => http.post(
+        _uri('/auth/forgot-password'),
+        headers: _headers(),
+        body: jsonEncode({'email': email}),
+      ),
+    );
+
+    final body = _decode(res);
+    if (res.statusCode == 200) {
+      return (body['message'] ?? 'Kode verifikasi berhasil dikirim.').toString();
+    }
+    throw _errorFrom(res.statusCode, body);
+  }
+
+  Future<List<LowonganModel>?> tryFetchJobs({
+    String? token,
+    String query = '',
+    String? search,
+    String kategori = '',
+    String? category,
+  }) async {
+    final effectiveSearch = (search != null && search.trim().isNotEmpty)
+        ? search.trim()
+        : query.trim();
+    final effectiveCategory = (category != null && category.trim().isNotEmpty)
+        ? category.trim()
+        : kategori.trim();
+
+    final params = <String, String>{
+      if (effectiveSearch.isNotEmpty) 'q': effectiveSearch,
+      if (effectiveCategory.isNotEmpty &&
+          effectiveCategory.toLowerCase() != 'semua')
+        'kategori': effectiveCategory,
+    };
+    try {
+      final uri = _uri('/jobs').replace(
+        queryParameters: params.isEmpty ? null : params,
+      );
+
+      final res = await _send(
+        () => http.get(uri, headers: _headers(token: token)),
+      );
+
+      final body = _decode(res);
+      if (res.statusCode == 200 && body['data'] is List) {
+        return (body['data'] as List)
+            .whereType<Map>()
+            .map((item) => LowonganModel.fromJson(Map<String, dynamic>.from(item)))
+            .toList();
+      }
+    } catch (_) {
+      return null;
+    }
+    return null;
+  }
+
+  Future<List<LowonganModel>> fetchJobs({
+    String? token,
+    String query = '',
+    String? search,
+    String kategori = '',
+    String? category,
+  }) async {
+    final res = await tryFetchJobs(
+      token: token,
+      query: query,
+      search: search,
+      kategori: kategori,
+      category: category,
+    );
+    return res ?? const <LowonganModel>[];
+  }
+
+  Future<List<Map<String, dynamic>>?> fetchNotifications() async {
+    try {
+      final res = await _send(
+        () => http.get(_uri('/notifications'), headers: _headers()),
+      );
+      final body = _decode(res);
+      if (res.statusCode == 200 && body['data'] is List) {
+        return (body['data'] as List)
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+      }
+    } catch (_) {
+      return null;
+    }
+    return null;
+  }
+
+  Future<List<CompanyModel>> fetchCompanies({
+    String query = '',
+    String industri = '',
+  }) async {
+    final params = <String, String>{
+      if (query.trim().isNotEmpty) 'q': query.trim(),
+      if (industri.trim().isNotEmpty && industri.toLowerCase() != 'semua industri')
+        'industri': industri.trim(),
+    };
+    try {
+      final uri = _uri('/companies').replace(
+        queryParameters: params.isEmpty ? null : params,
+      );
+
+      final res = await _send(() => http.get(uri, headers: _headers()));
+      final body = _decode(res);
+      if (res.statusCode == 200 && body['data'] is List) {
+        return (body['data'] as List)
+            .whereType<Map>()
+            .map((item) => CompanyModel.fromJson(Map<String, dynamic>.from(item)))
+            .toList();
+      }
+    } catch (_) {}
+    return const <CompanyModel>[];
+  }
+
+  Future<bool> toggleJobBookmark({
+    required String token,
+    required int jobId,
+  }) async {
+    try {
+      final res = await _send(
+        () => http.post(
+          _uri('/jobs/$jobId/bookmark'),
+          headers: _headers(token: token),
+        ),
+      );
+
+      final body = _decode(res);
+      if (res.statusCode == 200) {
+        return body['is_bookmarked'] == true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  Future<int?> fetchTokenBalance(String token) async {
+    try {
+      final res = await _send(
+        () => http.get(_uri('/tokens/balance'), headers: _headers(token: token)),
+      );
+
+      final body = _decode(res);
+      if (res.statusCode == 200 && body['token_balance'] != null) {
+        return (body['token_balance'] as num).toInt();
+      }
+    } catch (_) {}
+    return null;
   }
 
   // ---------------------------------------------------------------- helpers
