@@ -9,6 +9,10 @@ class PsikotesModuleModel {
   final int totalQuestions;
   final String testFormat;
   final int tokenCost;
+  final int gratisPercobaan;
+  final int percobaanUser;
+  final int sisaGratis;
+  final int maxScore;
   final List<String> instructions;
   final String tips;
 
@@ -22,36 +26,65 @@ class PsikotesModuleModel {
     this.totalQuestions = 45,
     this.testFormat = 'Pilihan Ganda',
     required this.tokenCost,
+    this.gratisPercobaan = 0,
+    this.percobaanUser = 0,
+    this.sisaGratis = 0,
+    this.maxScore = 100,
     this.instructions = const [
       'Perhatikan setiap pertanyaan dengan saksama dan jawab sesuai kondisi diri yang sebenarnya.',
       'Pilih jawaban yang paling sesuai tanpa ada jawaban benar atau salah.',
-      'Selesaikan tes dalam batas waktu 25 menit yang tersedia sebelum sesi berakhir otomatis.',
+      'Selesaikan tes dalam batas waktu yang tersedia sebelum sesi berakhir otomatis.',
     ],
     this.tips =
         'Pastikan koneksi internet stabil dan cari tempat yang tenang selama tes berlangsung.',
   });
 
+  static int _parseInt(dynamic value, int fallback) {
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    return int.tryParse(value?.toString() ?? '') ?? fallback;
+  }
+
   factory PsikotesModuleModel.fromJson(Map<String, dynamic> json) {
+    final durationMinutes = _parseInt(
+      json['duration_minutes'] ?? json['durasi_menit'],
+      35,
+    );
     return PsikotesModuleModel(
-      id: json['id'] as int? ?? 1,
-      tag: (json['tag'] ?? 'Minat & Bakat').toString(),
-      title: (json['title'] ?? json['judul'] ?? 'Tes Minat Karier ( Holland RIASEC )').toString(),
+      id: _parseInt(json['id'], 1),
+      tag: (json['tag'] ?? json['kategori'] ?? 'Minat & Bakat').toString(),
+      title: (json['title'] ??
+              json['judul'] ??
+              'Tes Minat Karier ( Holland RIASEC )')
+          .toString(),
       description: (json['description'] ??
               json['deskripsi'] ??
               'Tes terstandarisasi untuk mengidentifikasi kecenderungan minat kerja, tipe kepribadian vokasional (Realistic, Investigative, Artistic, Social, Enterprising, Conventional), serta lingkungan karier yang paling selaras dengan potensi dirimu.')
           .toString(),
-      duration: (json['duration'] ?? json['durasi'] ?? '35 Menit').toString(),
-      durationMinutes: (json['duration_minutes'] ?? 35) as int,
-      totalQuestions: (json['total_questions'] ?? json['jumlah_soal'] ?? 45) as int,
-      testFormat: (json['test_format'] ?? json['format'] ?? 'Pilihan Ganda').toString(),
-      tokenCost: (json['token_cost'] ?? json['biaya_token'] ?? 3) as int,
+      duration: (json['duration'] ?? json['durasi'] ?? '$durationMinutes Menit')
+          .toString(),
+      durationMinutes: durationMinutes,
+      totalQuestions: _parseInt(
+        json['total_questions'] ?? json['jumlah_soal'],
+        0,
+      ),
+      testFormat: (json['test_format'] ??
+              json['format_tes'] ??
+              json['format'] ??
+              'Pilihan Ganda')
+          .toString(),
+      tokenCost: _parseInt(json['token_cost'] ?? json['biaya_token'], 0),
+      gratisPercobaan: _parseInt(json['gratis_percobaan'], 0),
+      percobaanUser: _parseInt(json['percobaan_user'], 0),
+      sisaGratis: _parseInt(json['sisa_gratis'], 0),
+      maxScore: _parseInt(json['max_score'] ?? json['total_skor_maks'], 100),
       instructions: (json['instructions'] as List<dynamic>?)
               ?.map((e) => e.toString())
               .toList() ??
-          const [
+          [
             'Perhatikan setiap pertanyaan dengan saksama dan jawab sesuai kondisi diri yang sebenarnya.',
-            'Pilih jawaban yang paling sesuai tanpa ada jawaban benar atau salah.',
-            'Selesaikan tes dalam batas waktu 25 menit yang tersedia sebelum sesi berakhir otomatis.',
+            'Pilih jawaban yang paling sesuai untuk mendapatkan hasil analisis yang akurat.',
+            'Selesaikan tes dalam batas waktu $durationMinutes menit yang tersedia sebelum sesi berakhir otomatis.',
           ],
       tips: (json['tips'] ??
               'Pastikan koneksi internet stabil dan cari tempat yang tenang selama tes berlangsung.')

@@ -225,7 +225,7 @@ void main() {
     await pumpMobileScreen(tester, const LembarSoalPage());
 
     // Verifikasi Header & Timer
-    expect(find.text('Tes Minat & Karier'), findsOneWidget);
+    expect(find.text('Tes Minat Karier ( Holland RIASEC )'), findsOneWidget);
     expect(find.text('24:00'), findsOneWidget);
 
     // Verifikasi Progress Bar & Status Jawaban
@@ -270,18 +270,18 @@ void main() {
 
     // Verifikasi Header & Tanggal
     expect(find.text('Detail Hasil Psikotes'), findsOneWidget);
-    expect(find.text('Durasi : 38 Menit'), findsOneWidget);
+    expect(find.text('Durasi : 30 Menit'), findsOneWidget);
 
     // Verifikasi Skor Akhir & Benchmark
     expect(find.text('SKOR AKHIR EVALUASI'), findsOneWidget);
-    expect(find.text('Sangat Baik'), findsOneWidget);
-    expect(find.text('Standar: 65'), findsOneWidget);
+    expect(find.text('Investigatif - Realistik (IR)'), findsWidgets);
+    expect(find.text('Standar: 65%'), findsOneWidget);
     expect(find.text('Pencapaian: 88%'), findsOneWidget);
 
     // Verifikasi Statistik Akurasi
     expect(find.text('Statistik Akurasi'), findsOneWidget);
-    expect(find.text('Jawaban Benar'), findsOneWidget);
-    expect(find.text('Jawaban Salah'), findsOneWidget);
+    expect(find.text('Jawaban Optimal'), findsOneWidget);
+    expect(find.text('Perlu Ditingkatkan'), findsOneWidget);
     expect(find.text('Total Semua Soal'), findsOneWidget);
 
     // Verifikasi Filter Status & Pembahasan

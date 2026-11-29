@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 
 import '../../../core/app_fonts.dart';
 import '../../../models/company_model.dart';
 import '../../../models/job_detail_data.dart';
+import '../../../providers/auth_provider.dart';
+import '../../../services/auth_service.dart';
 import '../peluang/detail_lowongan_page.dart';
 
 /// Halaman Detail Perusahaan TALENTA
@@ -35,6 +38,23 @@ class _DetailPerusahaanPageState extends State<DetailPerusahaanPage> {
   void initState() {
     super.initState();
     _initData();
+    if (_company.id > 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _fetchCompanyDetail());
+    }
+  }
+
+  Future<void> _fetchCompanyDetail() async {
+    if (!mounted || _company.id <= 0) return;
+    final auth = context.read<AuthProvider?>();
+    final service = auth?.service ?? AuthService();
+    final detail = await service.fetchCompanyDetail(_company.id, token: auth?.token);
+    if (!mounted) return;
+    if (detail != null) {
+      setState(() {
+        _company = detail;
+        _isLoading = false;
+      });
+    }
   }
 
   void _initData() {
@@ -55,12 +75,9 @@ class _DetailPerusahaanPageState extends State<DetailPerusahaanPage> {
       _isLoading = true;
       _hasError = false;
     });
-
-    Future.delayed(const Duration(milliseconds: 700), () {
+    _fetchCompanyDetail().whenComplete(() {
       if (mounted) {
-        setState(() {
-          _isLoading = false;
-        });
+        setState(() => _isLoading = false);
       }
     });
   }
@@ -81,10 +98,13 @@ class _DetailPerusahaanPageState extends State<DetailPerusahaanPage> {
   }
 
   void _handleOpenWebsite() {
+    final url = _company.websiteUrl.trim();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          'Membuka website resmi: ${_company.websiteUrl}',
+          url.isNotEmpty
+              ? 'Membuka website resmi: $url'
+              : 'Website resmi perusahaan belum dicantumkan.',
           style: AppFonts.inter(fontSize: 13, color: Colors.white),
         ),
         backgroundColor: const Color(0xFF2F5BEA),
@@ -97,6 +117,19 @@ class _DetailPerusahaanPageState extends State<DetailPerusahaanPage> {
 
   void _openJobDetail(CompanyJobItem job) {
     if (job.isClosed) return;
+
+    if (job.rawJob != null) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => DetailLowonganPage(
+            lowongan: job.rawJob,
+            onBack: () => Navigator.pop(context),
+          ),
+        ),
+      );
+      return;
+    }
 
     final detailData = JobDetailData(
       bannerUrl: _company.name.toLowerCase().contains('bca')

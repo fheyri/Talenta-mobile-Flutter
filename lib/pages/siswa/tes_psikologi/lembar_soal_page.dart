@@ -1,9 +1,14 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 
 import '../../../core/app_fonts.dart';
 import '../../../models/psikotes_module_model.dart';
+import '../../../providers/auth_provider.dart';
+import '../../../services/api_exception.dart';
+import 'detail_hasil_psikotes_page.dart';
+import 'riwayat_psikotes_page.dart';
 
 /// Item Soal untuk Lembar Ujian Psikotes
 class LembarSoalItem {
@@ -13,6 +18,7 @@ class LembarSoalItem {
   final String hintText;
   final List<String> options;
   final List<String> optionLabels;
+  final List<int> optionIds;
 
   const LembarSoalItem({
     required this.id,
@@ -28,6 +34,7 @@ class LembarSoalItem {
       'Sangat Sesuai',
     ],
     this.optionLabels = const ['A', 'B', 'C', 'D', 'E'],
+    this.optionIds = const [],
   });
 }
 
@@ -36,11 +43,13 @@ class LembarSoalItem {
 class LembarSoalPage extends StatefulWidget {
   final PsikotesModuleModel? module;
   final VoidCallback? onFinished;
+  final Map<String, dynamic>? attemptData;
 
   const LembarSoalPage({
     super.key,
     this.module,
     this.onFinished,
+    this.attemptData,
   });
 
   @override
@@ -51,26 +60,90 @@ class _LembarSoalPageState extends State<LembarSoalPage> {
   late final PsikotesModuleModel _module;
   late final List<LembarSoalItem> _questions;
 
-  // Index soal aktif (0-indexed 14 = Soal ke-15, persis sesuai screenshot referensi)
+  // Index soal aktif
   int _currentIndex = 14;
 
-  // Map jawaban pengguna: index_soal -> index_opsi (0..4)
+  // Map jawaban pengguna: index_soal -> index_opsi (0..n)
   final Map<int, int> _answers = {};
+  final Map<int, Future<void>> _savingFutures = {};
 
   // Set nomor soal yang ditandai ragu-ragu
   final Set<int> _flaggedIndices = {};
 
-  // Timer pengerjaan (24 menit persis seperti di screenshot "24:00")
+  // Timer pengerjaan
   Timer? _countdownTimer;
   int _remainingSeconds = 24 * 60;
+  int? _attemptId;
+  bool _isRemoteMode = false;
+  bool _isSubmitting = false;
 
   @override
   void initState() {
     super.initState();
     _module = widget.module ?? PsikotesModuleModel.getDummyList().first;
-    _initQuestions();
-    _initInitialAnswers();
+    final attempt = widget.attemptData;
+    if (attempt != null && attempt['questions'] is List) {
+      _isRemoteMode = true;
+      _attemptId = (attempt['id'] as num?)?.toInt();
+      _initQuestionsFromAttempt(attempt);
+    } else {
+      _initQuestions();
+      _initInitialAnswers();
+    }
     _startTimer();
+  }
+
+  void _initQuestionsFromAttempt(Map<String, dynamic> attempt) {
+    final rawQuestions = (attempt['questions'] as List).whereType<Map>().toList();
+    final savedMap = attempt['jawaban_tersimpan'] is Map
+        ? Map<String, dynamic>.from(attempt['jawaban_tersimpan'] as Map)
+        : <String, dynamic>{};
+
+    const labels = ['A', 'B', 'C', 'D', 'E', 'F'];
+    final items = <LembarSoalItem>[];
+
+    for (int i = 0; i < rawQuestions.length; i++) {
+      final q = Map<String, dynamic>.from(rawQuestions[i]);
+      final qId = (q['id'] as num?)?.toInt() ?? (i + 1);
+      final rawOptions = (q['options'] as List? ?? const []).whereType<Map>().toList();
+      final optTexts = <String>[];
+      final optIds = <int>[];
+      final optLabels = <String>[];
+
+      for (int j = 0; j < rawOptions.length; j++) {
+        final opt = Map<String, dynamic>.from(rawOptions[j]);
+        optTexts.add((opt['teks'] ?? '').toString());
+        optIds.add((opt['id'] as num?)?.toInt() ?? (j + 1));
+        optLabels.add(j < labels.length ? labels[j] : '${j + 1}');
+      }
+
+      items.add(
+        LembarSoalItem(
+          id: qId,
+          number: (q['urutan'] as num?)?.toInt() ?? (i + 1),
+          questionText: (q['pertanyaan'] ?? '').toString(),
+          hintText: 'Pilih salah satu jawaban yang paling sesuai.',
+          options: optTexts,
+          optionLabels: optLabels,
+          optionIds: optIds,
+        ),
+      );
+
+      final savedOptId = (savedMap['$qId'] as num?)?.toInt();
+      if (savedOptId != null) {
+        final optIdx = optIds.indexOf(savedOptId);
+        if (optIdx >= 0) {
+          _answers[i] = optIdx;
+        }
+      }
+    }
+
+    _questions = items;
+    _currentIndex = 0;
+    final sisaDetik = (attempt['sisa_detik'] as num?)?.toInt();
+    _remainingSeconds = (sisaDetik != null && sisaDetik > 0)
+        ? sisaDetik
+        : (_module.durationMinutes * 60);
   }
 
   void _initQuestions() {
@@ -186,6 +259,26 @@ class _LembarSoalPageState extends State<LembarSoalPage> {
     setState(() {
       _answers[_currentIndex] = optionIndex;
     });
+
+    if (_isRemoteMode && _attemptId != null && _currentIndex < _questions.length) {
+      final q = _questions[_currentIndex];
+      if (optionIndex >= 0 && optionIndex < q.optionIds.length) {
+        final auth = context.read<AuthProvider?>();
+        final token = auth?.token;
+        if (token != null && token.isNotEmpty) {
+          final future = auth!.service
+              .submitPsikotesAnswer(
+                token: token,
+                attemptId: _attemptId!,
+                questionId: q.id,
+                optionId: q.optionIds[optionIndex],
+              )
+              .then((_) {})
+              .catchError((_) {});
+          _savingFutures[q.id] = future;
+        }
+      }
+    }
   }
 
   void _toggleFlagCurrent() {
@@ -351,7 +444,86 @@ class _LembarSoalPageState extends State<LembarSoalPage> {
     );
   }
 
-  void _finishAndSubmitTest() {
+  Future<void> _finishAndSubmitTest() async {
+    if (_isSubmitting) return;
+
+    if (_isRemoteMode && _attemptId != null) {
+      final auth = context.read<AuthProvider?>();
+      final token = auth?.token;
+      if (token != null && token.isNotEmpty) {
+        setState(() => _isSubmitting = true);
+        try {
+          if (_savingFutures.isNotEmpty) {
+            await Future.wait(_savingFutures.values);
+          }
+          final result = await auth!.service.submitPsikotes(
+            token: token,
+            attemptId: _attemptId!,
+          );
+          if (result['token_balance'] != null) {
+            await auth.updateTokenBalance((result['token_balance'] as num).toInt());
+          }
+          if (!mounted) return;
+          setState(() => _isSubmitting = false);
+          _countdownTimer?.cancel();
+
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                'Jawaban ${_module.title} berhasil dikumpulkan!',
+                style: AppFonts.inter(fontSize: 13, color: Colors.white),
+              ),
+              backgroundColor: const Color(0xFF10B981),
+              duration: const Duration(seconds: 2),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+
+          if (widget.onFinished != null) {
+            widget.onFinished!();
+          } else {
+            final summaryItem = RiwayatPsikotesItem.fromApi(
+              result,
+              fallbackTitle: _module.title,
+              fallbackTag: _module.tag,
+              fallbackDuration: _module.durationMinutes,
+            );
+            Navigator.pushReplacement(
+              context,
+              MaterialPageRoute(
+                builder: (_) => DetailHasilPsikotesPage(
+                  item: summaryItem,
+                  attemptDetail: result,
+                  onBack: () => Navigator.pop(context),
+                ),
+              ),
+            );
+          }
+          return;
+        } on ApiException catch (e) {
+          if (!mounted) return;
+          setState(() => _isSubmitting = false);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(e.message),
+              backgroundColor: const Color(0xFFDC2626),
+            ),
+          );
+          return;
+        } catch (_) {
+          if (!mounted) return;
+          setState(() => _isSubmitting = false);
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Gagal mengirim jawaban tes. Periksa koneksi Anda.'),
+              backgroundColor: Color(0xFFDC2626),
+            ),
+          );
+          return;
+        }
+      }
+    }
+
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
@@ -525,6 +697,36 @@ class _LembarSoalPageState extends State<LembarSoalPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (_questions.isEmpty) {
+      return Scaffold(
+        backgroundColor: Colors.white,
+        body: SafeArea(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.quiz_outlined, size: 48, color: Color(0xFF9CA3AF)),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Belum ada daftar soal untuk tes ini.',
+                    textAlign: TextAlign.center,
+                    style: AppFonts.inter(fontSize: 15, fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 16),
+                  ElevatedButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Kembali'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     final currentQuestion = _questions[_currentIndex];
     final selectedOption = _answers[_currentIndex];
     final isFlagged = _flaggedIndices.contains(_currentIndex);
@@ -590,12 +792,17 @@ class _LembarSoalPageState extends State<LembarSoalPage> {
             splashRadius: 24,
             tooltip: 'Kembali',
           ),
-          Text(
-            'Tes Minat & Karier',
-            style: AppFonts.inter(
-              fontSize: 20,
-              fontWeight: FontWeight.w600,
-              color: const Color(0xFF111827),
+          Expanded(
+            child: Text(
+              _module.title,
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppFonts.inter(
+                fontSize: 17.5,
+                fontWeight: FontWeight.w600,
+                color: const Color(0xFF111827),
+              ),
             ),
           ),
           Container(

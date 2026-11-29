@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 
 import '../../../core/app_fonts.dart';
+import '../../../providers/auth_provider.dart';
 import 'detail_hasil_psikotes_page.dart';
 
 /// Model Item Riwayat Hasil Tes Psikotes
@@ -11,8 +13,10 @@ class RiwayatPsikotesItem {
   final String dateTime;
   final int score;
   final int maxScore;
+  final int durationMinutes;
   final String categoryTitle;
   final String categorySubtitle;
+  final String resultDescription;
   final String moduleTag;
 
   const RiwayatPsikotesItem({
@@ -21,10 +25,71 @@ class RiwayatPsikotesItem {
     required this.dateTime,
     required this.score,
     this.maxScore = 100,
+    this.durationMinutes = 30,
     required this.categoryTitle,
     required this.categorySubtitle,
+    this.resultDescription = '',
     this.moduleTag = 'Holland RIASEC',
   });
+
+  static int _parseInt(dynamic v, int fallback) {
+    if (v is int) return v;
+    if (v is num) return v.toInt();
+    return int.tryParse(v?.toString() ?? '') ?? fallback;
+  }
+
+  static String _formatTimestamp(dynamic raw) {
+    final text = raw?.toString().trim() ?? '';
+    if (text.isEmpty) return 'Baru saja';
+    final parsed = DateTime.tryParse(text);
+    if (parsed == null) return text;
+    final local = parsed.toLocal();
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'Mei',
+      'Jun',
+      'Jul',
+      'Agu',
+      'Sep',
+      'Okt',
+      'Nov',
+      'Des',
+    ];
+    final m = months[local.month - 1];
+    final hh = local.hour.toString().padLeft(2, '0');
+    final mm = local.minute.toString().padLeft(2, '0');
+    return '${local.day} $m ${local.year}, $hh:$mm';
+  }
+
+  factory RiwayatPsikotesItem.fromApi(
+    Map<String, dynamic> json, {
+    String? fallbackTitle,
+    String? fallbackTag,
+    int fallbackDuration = 30,
+  }) {
+    final status = (json['status'] ?? 'selesai').toString();
+    final hasil = (json['hasil'] ?? '').toString().trim();
+    final desc = (json['result_description'] ?? '').toString().trim();
+    final kategori = (json['kategori'] ?? fallbackTag ?? 'Psikotes').toString();
+    final maxRaw = _parseInt(json['max_skor'], 100);
+    return RiwayatPsikotesItem(
+      id: _parseInt(json['id'], 0),
+      title: (json['tes'] ?? json['test_judul'] ?? fallbackTitle ?? 'Tes Psikotes').toString(),
+      dateTime: _formatTimestamp(json['finished_at'] ?? json['started_at']),
+      score: _parseInt(json['total_skor'], 0),
+      maxScore: maxRaw > 0 ? maxRaw : 100,
+      durationMinutes: _parseInt(json['durasi_menit'], fallbackDuration),
+      categoryTitle: hasil.isNotEmpty
+          ? hasil
+          : (status == 'sedang_dikerjakan' ? 'Sedang Dikerjakan' : 'Asesmen Selesai'),
+      categorySubtitle: desc.isNotEmpty ? desc : kategori,
+      resultDescription: desc,
+      moduleTag: kategori,
+    );
+  }
 
   static List<RiwayatPsikotesItem> getDummyList() {
     return const [
@@ -99,122 +164,36 @@ class RiwayatPsikotesPage extends StatefulWidget {
 }
 
 class _RiwayatPsikotesPageState extends State<RiwayatPsikotesPage> {
-  late final List<RiwayatPsikotesItem> _historyList;
+  List<RiwayatPsikotesItem> _historyList = RiwayatPsikotesItem.getDummyList();
+  bool _isLoading = false;
   int _activeNavIndex = 3; // Default tab: Tes Psikotes (Index 3)
 
   @override
   void initState() {
     super.initState();
-    _historyList = RiwayatPsikotesItem.getDummyList();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadHistory());
   }
 
-  void _showDetailHasilSheet(RiwayatPsikotesItem item) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      backgroundColor: Colors.white,
-      builder: (ctx) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: Container(
-                    width: 44,
-                    height: 5,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFE5E7EB),
-                      borderRadius: BorderRadius.circular(3),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 20),
-                Text(
-                  'Detail Hasil Asesmen',
-                  style: AppFonts.inter(
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
-                    color: const Color(0xFF111827),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  item.title,
-                  style: AppFonts.inter(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: const Color(0xFF2563EB),
-                  ),
-                ),
-                const SizedBox(height: 18),
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFEEF2FF),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Row(
-                    children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('Skor Perolehan', style: AppFonts.inter(fontSize: 12, color: const Color(0xFF6B7280))),
-                          const SizedBox(height: 2),
-                          Text('${item.score} / ${item.maxScore}', style: AppFonts.inter(fontSize: 22, fontWeight: FontWeight.bold, color: const Color(0xFF111827))),
-                        ],
-                      ),
-                      const SizedBox(width: 24),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('Klasifikasi', style: AppFonts.inter(fontSize: 12, color: const Color(0xFF6B7280))),
-                            const SizedBox(height: 2),
-                            Text(item.categoryTitle, style: AppFonts.inter(fontSize: 14, fontWeight: FontWeight.bold, color: const Color(0xFF111827))),
-                            Text(item.categorySubtitle, style: AppFonts.inter(fontSize: 12, color: const Color(0xFF6B7280))),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 18),
-                Text(
-                  'Interpretasi Hasil:',
-                  style: AppFonts.inter(fontSize: 14, fontWeight: FontWeight.bold, color: const Color(0xFF111827)),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Berdasarkan pola respons yang Anda berikan, Anda memiliki minat kuat di bidang penalaran analitis dan pekerjaan teknis yang membutuhkan pemecahan masalah konkret. Profil ini sangat cocok untuk karier seperti Software Engineering, Data Analytics, dan Perancangan Sistem.',
-                  style: AppFonts.inter(fontSize: 13, color: const Color(0xFF4B5563), height: 1.5),
-                ),
-                const SizedBox(height: 22),
-                SizedBox(
-                  width: double.infinity,
-                  height: 46,
-                  child: ElevatedButton(
-                    onPressed: () => Navigator.pop(ctx),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF0A2090),
-                      foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                    ),
-                    child: Text('Tutup', style: AppFonts.inter(fontWeight: FontWeight.w600)),
-                  ),
-                ),
-                const SizedBox(height: 10),
-              ],
-            ),
-          ),
-        );
-      },
-    );
+  Future<void> _loadHistory() async {
+    if (!mounted) return;
+    final auth = context.read<AuthProvider?>();
+    final token = auth?.token;
+    if (token == null || token.isEmpty) {
+      return;
+    }
+    setState(() => _isLoading = true);
+    try {
+      final rows = await auth!.service.fetchPsikotesHistory(token);
+      if (!mounted) return;
+      setState(() {
+        _historyList = rows.map((e) => RiwayatPsikotesItem.fromApi(e)).toList();
+        _isLoading = false;
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
   }
 
   @override
@@ -306,6 +285,36 @@ class _RiwayatPsikotesPageState extends State<RiwayatPsikotesPage> {
 
   /// 2. Daftar Kartu Riwayat Hasil Asesmen
   Widget _buildHistoryList() {
+    if (_isLoading) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 32),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    if (_historyList.isEmpty) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(24),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0xFFE5E7EB), width: 1.2),
+        ),
+        child: Column(
+          children: [
+            const Icon(Icons.history_rounded, size: 36, color: Color(0xFF9CA3AF)),
+            const SizedBox(height: 10),
+            Text(
+              'Belum ada riwayat pengerjaan tes psikotes.',
+              textAlign: TextAlign.center,
+              style: AppFonts.inter(fontSize: 13.5, color: const Color(0xFF6B7280)),
+            ),
+          ],
+        ),
+      );
+    }
+
     return ListView.separated(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),

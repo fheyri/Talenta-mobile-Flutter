@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../../../core/app_fonts.dart';
 import '../../../models/psikotes_module_model.dart';
 import '../../../providers/auth_provider.dart';
+import '../../../services/api_exception.dart';
 import 'beli_token_page.dart';
 import 'lembar_soal_page.dart';
 
@@ -32,6 +33,7 @@ class _DetailSoalPageState extends State<DetailSoalPage> {
   late PsikotesModuleModel _module;
   late int _tokenBalance;
   int _activeNavIndex = 3; // Default tab: Tes Psikotes (Index 3)
+  bool _isStarting = false;
 
   @override
   void initState() {
@@ -55,50 +57,125 @@ class _DetailSoalPageState extends State<DetailSoalPage> {
     );
   }
 
-  void _showBeliTokenSheet() {
-    Navigator.push(
+  Future<void> _showBeliTokenSheet() async {
+    await Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => BeliTokenPage(
           currentBalance: _tokenBalance,
           onBalanceUpdated: (newBal) {
-            setState(() {
-              _tokenBalance = newBal;
-            });
+            if (mounted) {
+              setState(() {
+                _tokenBalance = newBal;
+              });
+            }
             widget.onTokenUpdated?.call(newBal);
           },
           onBack: () => Navigator.pop(context),
         ),
       ),
     );
+    final auth = mounted ? context.read<AuthProvider?>() : null;
+    if (auth?.token != null && auth!.token!.isNotEmpty) {
+      final freshBalance = await auth.service.fetchTokenBalance(auth.token!);
+      if (mounted && freshBalance != null) {
+        setState(() => _tokenBalance = freshBalance);
+        await auth.updateTokenBalance(freshBalance);
+        widget.onTokenUpdated?.call(freshBalance);
+      }
+    }
   }
 
-  void _handleStartTest() {
-    if (_tokenBalance < _module.tokenCost) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text('Saldo token tidak mencukupi untuk memulai tes ini.'),
-          backgroundColor: const Color(0xFFDC2626),
-          duration: const Duration(seconds: 3),
-          action: SnackBarAction(
-            label: 'Beli Token',
-            textColor: Colors.white,
-            onPressed: _showBeliTokenSheet,
-          ),
-        ),
-      );
+  Future<void> _handleStartTest() async {
+    if (_isStarting) return;
+
+    final auth = context.read<AuthProvider?>();
+    final token = auth?.token;
+    final bool isFree = _module.sisaGratis > 0 || _module.tokenCost == 0;
+
+    if (token == null || token.isEmpty) {
+      if (!isFree && _tokenBalance < _module.tokenCost) {
+        _showInsufficientTokenSnack('Saldo token tidak mencukupi untuk memulai tes ini.');
+        return;
+      }
+
+      final usedTokens = isFree ? 0 : _module.tokenCost;
+      setState(() {
+        _tokenBalance -= usedTokens;
+      });
+      widget.onTokenUpdated?.call(_tokenBalance);
+      _showStartSessionDialog(usedTokens: usedTokens);
       return;
     }
 
-    setState(() {
-      _tokenBalance -= _module.tokenCost;
-    });
+    setState(() => _isStarting = true);
+    try {
+      final attemptData = await auth!.service.startPsikotes(
+        token: token,
+        testId: _module.id,
+      );
+      if (!mounted) return;
 
-    context.read<AuthProvider?>()?.updateTokenBalance(_tokenBalance);
-    if (widget.onTokenUpdated != null) {
-      widget.onTokenUpdated!(_tokenBalance);
+      final usedTokens = (attemptData['token_used'] as num?)?.toInt() ?? 0;
+      final remoteBalance =
+          (attemptData['token_balance'] as num?)?.toInt() ?? (_tokenBalance - usedTokens);
+      setState(() {
+        _isStarting = false;
+        _tokenBalance = remoteBalance;
+      });
+      await auth.updateTokenBalance(remoteBalance);
+      widget.onTokenUpdated?.call(remoteBalance);
+
+      if (!mounted) return;
+      _showStartSessionDialog(usedTokens: usedTokens, attemptData: attemptData);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _isStarting = false);
+      if (e.statusCode == 402) {
+        _showInsufficientTokenSnack(e.message);
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.message),
+            backgroundColor: const Color(0xFFDC2626),
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _isStarting = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Gagal memulai sesi tes psikotes. Silakan coba lagi.'),
+          backgroundColor: Color(0xFFDC2626),
+        ),
+      );
     }
+  }
 
+  void _showInsufficientTokenSnack(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: const Color(0xFFDC2626),
+        duration: const Duration(seconds: 3),
+        action: SnackBarAction(
+          label: 'Beli Token',
+          textColor: Colors.white,
+          onPressed: _showBeliTokenSheet,
+        ),
+      ),
+    );
+  }
+
+  void _showStartSessionDialog({
+    required int usedTokens,
+    Map<String, dynamic>? attemptData,
+  }) {
+    final tokenNote = usedTokens > 0
+        ? 'Berhasil menggunakan $usedTokens token untuk modul ${_module.title}.'
+        : 'Sesi gratis untuk modul ${_module.title} berhasil dimulai tanpa memotong token.';
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -117,7 +194,7 @@ class _DetailSoalPageState extends State<DetailSoalPage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Berhasil menggunakan ${_module.tokenCost} token untuk modul ${_module.title}.',
+              tokenNote,
               style: AppFonts.inter(fontSize: 14, color: const Color(0xFF374151), height: 1.4),
             ),
             const SizedBox(height: 12),
@@ -134,7 +211,10 @@ class _DetailSoalPageState extends State<DetailSoalPage> {
               Navigator.push(
                 context,
                 MaterialPageRoute(
-                  builder: (_) => LembarSoalPage(module: _module),
+                  builder: (_) => LembarSoalPage(
+                    module: _module,
+                    attemptData: attemptData,
+                  ),
                 ),
               );
             },
@@ -625,7 +705,13 @@ class _DetailSoalPageState extends State<DetailSoalPage> {
 
   /// 5. Area Aksi Tombol Mulai & Info Saldo
   Widget _buildActionArea() {
-    final bool isSufficient = _tokenBalance >= _module.tokenCost;
+    final bool isFree = _module.sisaGratis > 0 || _module.tokenCost == 0;
+    final bool isSufficient = isFree || _tokenBalance >= _module.tokenCost;
+    final String buttonText = _module.sisaGratis > 0
+        ? 'Mulai Sekarang ( Gratis - Sisa ${_module.sisaGratis}x )'
+        : _module.tokenCost == 0
+            ? 'Mulai Sekarang ( Gratis )'
+            : 'Mulai Sekarang ( Gunakan ${_module.tokenCost} Token )';
 
     return Column(
       children: [
@@ -633,7 +719,7 @@ class _DetailSoalPageState extends State<DetailSoalPage> {
           width: double.infinity,
           height: 48,
           child: ElevatedButton(
-            onPressed: _handleStartTest,
+            onPressed: _isStarting ? null : _handleStartTest,
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFF0A2090),
               foregroundColor: Colors.white,
@@ -642,32 +728,46 @@ class _DetailSoalPageState extends State<DetailSoalPage> {
                 borderRadius: BorderRadius.circular(10),
               ),
             ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  'Mulai Sekarang ( Gunakan ${_module.tokenCost} Token )',
-                  style: AppFonts.inter(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.white,
+            child: _isStarting
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.2,
+                      color: Colors.white,
+                    ),
+                  )
+                : Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          buttonText,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppFonts.inter(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      const Icon(
+                        Icons.arrow_forward_rounded,
+                        size: 18,
+                        color: Colors.white,
+                      ),
+                    ],
                   ),
-                ),
-                const SizedBox(width: 8),
-                const Icon(
-                  Icons.arrow_forward_rounded,
-                  size: 18,
-                  color: Colors.white,
-                ),
-              ],
-            ),
           ),
         ),
         const SizedBox(height: 10),
         Text(
-          isSufficient
-              ? 'Saldo token Anda mencukupi (Tersedia $_tokenBalance Token)'
-              : 'Saldo token Anda tidak mencukupi (Tersedia $_tokenBalance Token)',
+          isFree
+              ? 'Jatah tes gratis tersedia tanpa memotong saldo token Anda'
+              : isSufficient
+                  ? 'Saldo token Anda mencukupi (Tersedia $_tokenBalance Token)'
+                  : 'Saldo token Anda tidak mencukupi (Tersedia $_tokenBalance Token)',
           style: AppFonts.inter(
             fontSize: 12,
             color: isSufficient ? const Color(0xFF6B7280) : const Color(0xFFDC2626),

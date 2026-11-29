@@ -79,8 +79,10 @@ class _NotifikasiScreenState extends State<NotifikasiScreen> {
   }
 
   Future<void> _loadNotifications() async {
-    final service = context.read<AuthProvider?>()?.service ?? AuthService();
-    final remote = await service.fetchNotifications();
+    final auth = context.read<AuthProvider?>();
+    final token = auth?.token;
+    final service = auth?.service ?? AuthService();
+    final remote = await service.fetchNotifications(token: token);
 
     if (!mounted) return;
     final List<NotifikasiItem> next = <NotifikasiItem>[];
@@ -88,19 +90,21 @@ class _NotifikasiScreenState extends State<NotifikasiScreen> {
     if (remote != null && remote.isNotEmpty) {
       for (final raw in remote) {
         final id = (raw['id'] ?? '').toString();
+        final nid = 'notif_$id';
         final jobMap = raw['job'];
         final job = jobMap is Map
             ? LowonganModel.fromJson(Map<String, dynamic>.from(jobMap))
             : null;
+        final serverRead = raw['is_read'] == true;
         next.add(
           NotifikasiItem(
-            id: 'job_$id',
+            id: nid,
             title: (raw['title'] ?? 'Lowongan Baru').toString(),
             message: (raw['message'] ?? '').toString(),
             time: (raw['time'] ?? 'Baru saja').toString(),
             type: (raw['type'] ?? 'lowongan').toString(),
             job: job,
-            isRead: _readIds.contains('job_$id'),
+            isRead: serverRead || _readIds.contains(nid) || _readIds.contains('job_$id'),
           ),
         );
       }
@@ -154,6 +158,10 @@ class _NotifikasiScreenState extends State<NotifikasiScreen> {
     });
     _storage.writeNotificationIds(_readIds);
     context.read<JobFeedProvider?>()?.markNotificationsRead();
+    final auth = context.read<AuthProvider?>();
+    if (auth?.token != null && auth!.token!.isNotEmpty) {
+      auth.service.markNotificationsRead(token: auth.token);
+    }
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
         content: Text('Semua notifikasi ditandai sebagai dibaca'),

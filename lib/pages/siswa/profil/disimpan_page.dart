@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 
 import '../../../core/app_fonts.dart';
+import '../../../models/lowongan_model.dart';
+import '../../../providers/auth_provider.dart';
 import '../peluang/detail_lowongan_page.dart';
 
 /// Model Lowongan yang Disimpan
@@ -14,6 +17,7 @@ class SavedJobItem {
   final String employmentType;
   final String deadline;
   bool isBookmarked;
+  final LowonganModel? rawJob;
 
   SavedJobItem({
     required this.id,
@@ -24,9 +28,10 @@ class SavedJobItem {
     required this.employmentType,
     required this.deadline,
     this.isBookmarked = true,
+    this.rawJob,
   });
 
-  String get location => '$city, $province';
+  String get location => province.isNotEmpty ? '$city, $province' : city;
 }
 
 /// Halaman "Disimpan" (Lamaran / Lowongan Disimpan pada Profil Siswa)
@@ -44,8 +49,8 @@ class DisimpanPage extends StatefulWidget {
 }
 
 class _DisimpanPageState extends State<DisimpanPage> {
-  // Data Lowongan Disimpan sesuai Screenshot
-  final List<SavedJobItem> _savedJobs = [
+  // Fallback guest mode
+  List<SavedJobItem> _savedJobs = [
     SavedJobItem(
       id: 'saved_1',
       title: 'Front-End Developer (Magang)',
@@ -57,12 +62,62 @@ class _DisimpanPageState extends State<DisimpanPage> {
       isBookmarked: true,
     ),
   ];
+  bool _isLoading = false;
 
-  void _toggleBookmark(SavedJobItem item) {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadBookmarks());
+  }
+
+  Future<void> _loadBookmarks() async {
+    if (!mounted) return;
+    final auth = context.read<AuthProvider?>();
+    final token = auth?.token;
+    if (token == null || token.isEmpty) return;
+
+    setState(() => _isLoading = true);
+    final jobs = await auth!.service.fetchBookmarks(token);
+    if (!mounted) return;
+    if (jobs != null) {
+      setState(() {
+        _savedJobs = jobs.map((j) {
+          final parts = j.lokasi
+              .split(',')
+              .map((e) => e.trim())
+              .where((e) => e.isNotEmpty)
+              .toList();
+          return SavedJobItem(
+            id: '${j.id}',
+            title: j.judul,
+            company: j.namaPerusahaan,
+            city: parts.isNotEmpty ? parts.first : 'Indonesia',
+            province: parts.length > 1 ? parts.sublist(1).join(', ') : '',
+            employmentType: j.tipe,
+            deadline: j.batasWaktu,
+            isBookmarked: true,
+            rawJob: j,
+          );
+        }).toList();
+        _isLoading = false;
+      });
+    } else {
+      setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _toggleBookmark(SavedJobItem item) async {
+    final auth = context.read<AuthProvider?>();
+    final token = auth?.token;
+    final numericId = int.tryParse(item.id);
+    if (token != null && token.isNotEmpty && numericId != null && numericId > 0) {
+      await auth!.service.toggleJobBookmark(token: token, jobId: numericId);
+    }
+
+    if (!mounted) return;
     setState(() {
       item.isBookmarked = !item.isBookmarked;
       if (!item.isBookmarked) {
-        // Hapus dari daftar jika dibatalkan simpannya
         _savedJobs.removeWhere((j) => j.id == item.id);
       }
     });
@@ -209,7 +264,12 @@ class _DisimpanPageState extends State<DisimpanPage> {
                               const SizedBox(height: 16),
 
                               // Daftar Kartu Lowongan Disimpan
-                              if (_savedJobs.isEmpty)
+                              if (_isLoading)
+                                const Padding(
+                                  padding: EdgeInsets.symmetric(vertical: 48),
+                                  child: Center(child: CircularProgressIndicator()),
+                                )
+                              else if (_savedJobs.isEmpty)
                                 Padding(
                                   padding: const EdgeInsets.symmetric(vertical: 48),
                                   child: Center(
@@ -262,7 +322,7 @@ class _DisimpanPageState extends State<DisimpanPage> {
       onTap: () {
         Navigator.of(context).push(
           MaterialPageRoute(
-            builder: (_) => const DetailLowonganPage(),
+            builder: (_) => DetailLowonganPage(lowongan: item.rawJob),
           ),
         );
       },
